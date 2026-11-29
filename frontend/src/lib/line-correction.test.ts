@@ -1,6 +1,7 @@
 import {
   AMOUNT_INVALID,
   AMOUNT_REQUIRED,
+  AMOUNT_TOO_LARGE,
   REASON_REQUIRED,
   validateLineCorrection,
   type LineCorrectionDraft,
@@ -57,6 +58,32 @@ describe("validateLineCorrection", () => {
     });
     expect(AMOUNT_INVALID).toBe("Nominal harus angka bulat, 0 atau lebih");
   });
+
+  it("takes Rp10.000.000, the most one line may be corrected to", () => {
+    expect(validateLineCorrection(draft({ amount: "10000000" }))).toStrictEqual(
+      {},
+    );
+  });
+
+  // Past 2^53 Number() rounds, and past ~1e308 it is Infinity; both still read above the limit,
+  // so a huge amount can never round down into one that passes.
+  it.each([
+    { name: "one rupiah over", amount: "10000001" },
+    { name: "the 11 digits the field holds", amount: "99999999999" },
+    { name: "2^53 + 1, which Number() rounds", amount: "9007199254740993" },
+    {
+      name: "400 digits, which Number() reads as Infinity",
+      amount: "9".repeat(400),
+    },
+  ])(
+    "refuses $name, past Rp10.000.000, in the backend's words",
+    ({ amount }) => {
+      expect(validateLineCorrection(draft({ amount }))).toStrictEqual({
+        amount: AMOUNT_TOO_LARGE,
+      });
+      expect(AMOUNT_TOO_LARGE).toBe("Nominal maksimal Rp10.000.000");
+    },
+  );
 
   // The backend trims the reason before it checks it, so spaces alone are no reason at all.
   it.each(["", "   ", "\n\t "])(
