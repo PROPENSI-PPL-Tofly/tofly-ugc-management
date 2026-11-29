@@ -223,3 +223,33 @@ describe("the comment the backend saved", () => {
     await expect(addInvoiceComment(CONTRACT, "Sudah saya cek.")).resolves.toEqual({ ok: true, comment: null });
   });
 });
+
+// PBI-32 (32.4): the creator acknowledges the invoice they opened, by its version, so a total an
+// admin changed meanwhile is never acknowledged (AC 11). The contract is 32.2's, assumed until merged.
+describe("acknowledgeInvoice with the version the creator opened", () => {
+  it("sends the version with the acknowledgement", async () => {
+    await acknowledgeInvoice(CONTRACT, 3);
+
+    expect(fetchSpy()).toHaveBeenCalledWith(
+      `http://localhost:3001/me/invoices/${CONTRACT}/acknowledge`,
+      expect.objectContaining({ body: JSON.stringify({ version: 3 }) }),
+    );
+  });
+
+  // A server action is a public endpoint: only a whole version number is passed on.
+  it.each([-1, 1.5, Number.NaN, "3"])("sends no version for %j", async (version) => {
+    await acknowledgeInvoice(CONTRACT, version as number);
+
+    expect(fetchSpy()).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ body: "{}" }));
+  });
+
+  it("says the invoice just changed when the admin moved it after it was opened (409)", async () => {
+    fetchSpy().mockResolvedValue(reply(409, { code: "INVOICE_CHANGED", message: "server words" }));
+
+    await expect(acknowledgeInvoice(CONTRACT, 3)).resolves.toEqual({
+      ok: false,
+      code: "INVOICE_CHANGED",
+      message: "Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.",
+    });
+  });
+});

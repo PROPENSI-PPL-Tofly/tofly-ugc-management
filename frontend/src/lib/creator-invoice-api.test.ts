@@ -260,3 +260,14 @@ describe("toCreatorInvoices with adjustment changes", () => {
     expect(only(RAW_MY_RUNNING).adjustmentChanges).toEqual([]);
   });
 });
+
+// PBI-32 (32.4): the version the creator opened, sent back with the acknowledgement (AC 11).
+describe("toCreatorInvoices, the invoice's version", () => {
+  it("reads the version the API sends", () => {
+    expect(only({ ...RAW_MY_RUNNING, version: 4 }).version).toBe(4);
+  });
+
+  it.each([undefined, "4", -1, 1.5])("reads no version from %j", (version) => {
+    expect(only({ ...RAW_MY_RUNNING, version }).version).toBeUndefined();
+  });
+});
