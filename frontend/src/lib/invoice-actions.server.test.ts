@@ -24,6 +24,7 @@ import {
   correctInvoiceLine,
   deleteInvoiceAdjustment,
   finalizeInvoice,
+  revertInvoiceLine,
   updateInvoiceAdjustment,
 } from "./invoice-actions.server";
 import { currentRole } from "./session.server";
@@ -537,7 +538,7 @@ describe("updateInvoiceAdjustment and deleteInvoiceAdjustment", () => {
 
 // PBI-32 (32.3): "Ubah Nominal" on one penalty or bonus line of a Final invoice, through 32.1's
 // PUT and DELETE /invoices/:contractId/lines/…. The backend is stubbed at fetch.
-describe("correctInvoiceLine", () => {
+describe("correctInvoiceLine and revertInvoiceLine", () => {
   const CONTENT = "33333333-3333-4333-8333-333333333333";
   const PENALTY = { component: "penalty", contentId: CONTENT } as const;
   const CORRECTION = { amount: "0", reason: "Konten sudah dikirim tepat waktu" };
@@ -620,6 +621,31 @@ describe("correctInvoiceLine", () => {
     });
     asRole("creator");
     await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toMatchObject({ code: "FORBIDDEN" });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // "Kembalikan ke Hitungan Sistem": 32.1's DELETE on the same path, with no body (AC 4).
+  it.each([
+    [PENALTY, `lines/penalty/${CONTENT}`],
+    [{ component: "bonus", contentId: CONTENT, platform: "instagram" } as const, `lines/performance-bonus/${CONTENT}/instagram`],
+  ])("reverts the line %j through a DELETE on its path", async (target, line) => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(200, {}));
+
+    await expect(revertInvoiceLine(CONTRACT, target)).resolves.toEqual({ ok: true });
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      `http://localhost:3001/invoices/${CONTRACT}/${line}`,
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  // OWASP A01:2025: a revert is guarded as a correction is.
+  it("refuses a revert for a target that climbs, or from anyone but an admin, without asking", async () => {
+    await expect(
+      revertInvoiceLine(CONTRACT, { component: "penalty", contentId: "../../finalize" }),
+    ).resolves.toMatchObject({ code: "INVOICE_LINE_NOT_FOUND" });
+    asRole("creator");
+    await expect(revertInvoiceLine(CONTRACT, PENALTY)).resolves.toMatchObject({ code: "FORBIDDEN" });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });
