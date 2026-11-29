@@ -56,7 +56,7 @@ export function canCancelProposal(status: content_status): boolean {
   return status === 'pending';
 }
 
-/** The buttons a Task Saya row shows, in display order; empty means no button. */
+/** The hand-ins a creator may make, in display order; empty means none. */
 export function taskActions(
   status: content_status,
   deadline: string,
@@ -74,8 +74,7 @@ export function taskActions(
 
 /**
  * The buttons of a Task Saya row: what taskActions hands in, and withdrawing a pending proposal
- * (PBI-14 AC 5). The Content Detail panel reads taskActions alone, so it never shows a button it
- * has no handler for.
+ * (PBI-14 AC 5). The Content Detail panel reads the same list, so the two never disagree.
  */
 export function taskRowActions(
   status: content_status,
