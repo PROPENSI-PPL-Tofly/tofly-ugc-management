@@ -80,3 +80,15 @@ export type LineTarget =
 export function canCorrectLines(status: InvoiceStatus): boolean {
   return status === "finalized";
 }
+
+/**
+ * The reason as the Alasan field keeps it: within 500 characters counted in code points, as 32.1
+ * counts them, so typing or pasting past the limit is cut there. A browser's maxLength counts
+ * UTF-16 units instead and would stop 250 emoji short of what the backend takes.
+ */
+export function limitReason(reason: string): string {
+  const points = Array.from(reason);
+  return points.length > REASON_MAX_LENGTH
+    ? points.slice(0, REASON_MAX_LENGTH).join("")
+    : reason;
+}
