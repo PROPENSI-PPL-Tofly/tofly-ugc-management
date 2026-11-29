@@ -570,6 +570,6 @@ describe("invoiceActivity with adjustment changes", () => {
     );
 
     expect(entries.map((entry) => entry.id)).toEqual(["finalized", "c", "adjustment-late"]);
-    expect(entries[2].text).toBe("Penyesuaian +Rp200.000 dihapus · Admin");
+    expect(entries[2].text).toBe("Penyesuaian +Rp200.000 dihapus · Admin. Alasan: Bonus event");
   });
 });

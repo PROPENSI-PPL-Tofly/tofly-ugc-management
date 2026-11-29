@@ -19,8 +19,14 @@ const BONUS: AdjustmentLine = {
   createdAt: "2026-11-12T03:00:00Z",
 };
 
-function Host({ editable = true, locked = false, onMutated = vi.fn() }) {
-  const edits = useAdjustmentEdits({ contractId: CONTRACT, editable, locked, onMutated });
+const ACKNOWLEDGED = {
+  ok: false,
+  code: "INVOICE_ALREADY_ACKNOWLEDGED",
+  message: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+};
+
+function Host({ editable = true, locked = false, onMutated = vi.fn(), onStale = vi.fn() }) {
+  const edits = useAdjustmentEdits({ contractId: CONTRACT, editable, locked, onMutated, onStale });
   return (
     <>
       <AdjustmentLines adjustments={[BONUS]} controls={edits.controls} />
@@ -109,16 +115,60 @@ describe("useAdjustmentEdits", () => {
   it("says why a delete was refused, keeping the invoice as it is", async () => {
     moves.deleteInvoiceAdjustment.mockResolvedValue({
       ok: false,
-      code: "INVOICE_ALREADY_ACKNOWLEDGED",
-      message: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+      code: "ADJUSTMENT_NOT_FOUND",
+      message: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
     });
+    const onMutated = vi.fn();
+    const onStale = vi.fn();
+    render(<Host onMutated={onMutated} onStale={onStale} />);
+
+    await confirmDelete();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Penyesuaian tidak ditemukan.");
+    expect(onMutated).not.toHaveBeenCalled();
+    expect(onStale).not.toHaveBeenCalled();
+  });
+
+  // Review of #282: a second Hapus while the first is on its way would send DELETE twice, and the
+  // second's ADJUSTMENT_NOT_FOUND would say the delete failed when it went through.
+  it("offers no move while a delete is on its way, so it is sent once", async () => {
+    let answer: (outcome: { ok: true }) => void = () => {};
+    moves.deleteInvoiceAdjustment.mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const onMutated = vi.fn();
     render(<Host onMutated={onMutated} />);
 
     await confirmDelete();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Invoice sudah di-acknowledge creator");
+    expect(screen.queryByRole("button", { name: "Hapus" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ubah" })).not.toBeInTheDocument();
+    await act(async () => answer({ ok: true }));
+    expect(moves.deleteInvoiceAdjustment).toHaveBeenCalledOnce();
+    expect(onMutated).toHaveBeenCalledExactlyOnceWith(ADJUSTMENT_DELETED);
+  });
+
+  // AC 12, review of #282: the creator acknowledged while the panel was open, so the host reads
+  // the invoice again and Ubah and Hapus go, rather than staying until the table is read again.
+  it("hands the host the refusal when the creator acknowledged meanwhile, on a delete", async () => {
+    moves.deleteInvoiceAdjustment.mockResolvedValue(ACKNOWLEDGED);
+    const onMutated = vi.fn();
+    const onStale = vi.fn();
+    render(<Host onMutated={onMutated} onStale={onStale} />);
+
+    await confirmDelete();
+
+    expect(onStale).toHaveBeenCalledExactlyOnceWith(ACKNOWLEDGED.message);
     expect(onMutated).not.toHaveBeenCalled();
+  });
+
+  it("hands the host the refusal when the creator acknowledged meanwhile, on an edit", async () => {
+    moves.updateInvoiceAdjustment.mockResolvedValue(ACKNOWLEDGED);
+    const onStale = vi.fn();
+    render(<Host onStale={onStale} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() => expect(onStale).toHaveBeenCalledExactlyOnceWith(ACKNOWLEDGED.message));
   });
 
   it("says only that it could not go through when the delete throws", async () => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { InvoiceRow } from "@/lib/invoice";
 import type { InvoiceBreakdown } from "@/lib/invoice-breakdown";
+import { deleteInvoiceAdjustment } from "@/lib/invoice-actions.server";
 import { BreakdownAmount } from "./breakdown-amount";
 import { useBreakdownPopups, type BreakdownLoader } from "./use-breakdown-popups";
 
@@ -644,6 +645,28 @@ describe("useBreakdownPopups after the table is read again", () => {
         });
 
         expect(onMutated).toHaveBeenCalledWith("Penyesuaian dihapus.");
+        expect(screen.getByRole("dialog", { name: "Rincian Invoice" })).toBeInTheDocument();
+      });
+
+      // AC 12, review of #282: the creator acknowledged while the panel was open. The invoice is
+      // read again with why, so Ubah and Hapus go once the fresh row says so.
+      it("reads the invoice again with the refusal when the creator acknowledged meanwhile", async () => {
+        vi.mocked(deleteInvoiceAdjustment).mockResolvedValueOnce({
+          ok: false,
+          code: "INVOICE_ALREADY_ACKNOWLEDGED",
+          message: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+        });
+        const onMutated = vi.fn();
+        await openAdjustments(ADJUSTED, onMutated);
+
+        fireEvent.click(screen.getByRole("button", { name: "Hapus" }));
+        await act(async () => {
+          fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Hapus" }));
+        });
+
+        expect(onMutated).toHaveBeenCalledExactlyOnceWith(
+          "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+        );
         expect(screen.getByRole("dialog", { name: "Rincian Invoice" })).toBeInTheDocument();
       });
 

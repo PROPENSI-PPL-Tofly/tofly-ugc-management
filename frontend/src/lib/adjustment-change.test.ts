@@ -53,7 +53,8 @@ describe("readAdjustmentChanges", () => {
 });
 
 describe("adjustmentChangeEvents", () => {
-  it("words an edit and a delete as the prototype does, naming the admin", () => {
+  // AC 8: each edit and each delete says who, when, the amounts and why.
+  it("words an edit and a delete as the prototype does, naming the admin and the reason", () => {
     expect(adjustmentChangeEvents(readAdjustmentChanges([EDITED, DELETED]))).toEqual([
       {
         kind: "event",
@@ -64,7 +65,7 @@ describe("adjustmentChangeEvents", () => {
       {
         kind: "event",
         id: "adjustment-change-2",
-        text: "Penyesuaian −Rp50.000 dihapus · Rina",
+        text: "Penyesuaian −Rp50.000 dihapus · Rina. Alasan: Potongan revisi ulang",
         at: "2026-11-26T03:00:00.000Z",
       },
     ]);
@@ -72,7 +73,7 @@ describe("adjustmentChangeEvents", () => {
 
   it("says Admin where no admin is named, as the creator reads it", () => {
     expect(adjustmentChangeEvents([{ ...DELETED, action: "deleted", actorName: null }])[0].text).toBe(
-      "Penyesuaian −Rp50.000 dihapus · Admin",
+      "Penyesuaian −Rp50.000 dihapus · Admin. Alasan: Potongan revisi ulang",
     );
   });
 

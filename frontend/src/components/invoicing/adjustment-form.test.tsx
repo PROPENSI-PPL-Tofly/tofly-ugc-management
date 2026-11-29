@@ -223,8 +223,16 @@ describe("AdjustmentForm, editing one adjustment", () => {
     moves.updateInvoiceAdjustment.mockResolvedValue({ ok: true });
   });
 
-  function edit(onMutated = vi.fn()) {
-    render(<AdjustmentForm contractId={CONTRACT} editing={ADJUSTMENT} onClose={vi.fn()} onMutated={onMutated} />);
+  function edit(onMutated = vi.fn(), onStale?: (message: string) => void) {
+    render(
+      <AdjustmentForm
+        contractId={CONTRACT}
+        editing={ADJUSTMENT}
+        onClose={vi.fn()}
+        onMutated={onMutated}
+        onStale={onStale}
+      />,
+    );
     return onMutated;
   }
 
@@ -267,6 +275,40 @@ describe("AdjustmentForm, editing one adjustment", () => {
     );
     expect(screen.getByRole("region", { name: "Ubah Penyesuaian" })).toBeInTheDocument();
     expect(onMutated).not.toHaveBeenCalled();
+  });
+
+  // Review of #282: the host reads the invoice again, so Ubah and Hapus go with the moment.
+  it("tells the host the creator acknowledged meanwhile, with what the admin is told", async () => {
+    moves.updateInvoiceAdjustment.mockResolvedValue({
+      ok: false,
+      code: "INVOICE_ALREADY_ACKNOWLEDGED",
+      message: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+    });
+    const onStale = vi.fn();
+    edit(vi.fn(), onStale);
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() =>
+      expect(onStale).toHaveBeenCalledExactlyOnceWith(
+        "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+      ),
+    );
+  });
+
+  it("tells the host nothing on any other refusal", async () => {
+    moves.updateInvoiceAdjustment.mockResolvedValue({
+      ok: false,
+      code: "ADJUSTMENT_NOT_FOUND",
+      message: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
+    });
+    const onStale = vi.fn();
+    edit(vi.fn(), onStale);
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Penyesuaian tidak ditemukan."));
+    expect(onStale).not.toHaveBeenCalled();
   });
 
   it("refuses a zero as adding one does, and sends nothing", () => {
