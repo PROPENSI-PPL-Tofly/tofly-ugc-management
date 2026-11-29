@@ -8,8 +8,10 @@ import {
   revertInvoiceLine,
 } from "@/lib/invoice-actions.server";
 import type { BreakdownKind } from "@/lib/invoice-breakdown";
+import type { LineCorrectionErrors } from "@/lib/line-correction";
 import {
   correctMove,
+  readsAgain,
   removeMove,
   revertMove,
   type LineMove,
@@ -25,6 +27,9 @@ interface OpenLine {
   kind: BreakdownKind;
   line: CorrectableLine;
 }
+
+/** What a failed request says, when there is no answer to read. */
+const FAILED = "Permintaan tidak dapat diproses. Coba lagi.";
 
 /** The commands' receiver: the server actions that send each move to 32.1. */
 const RECEIVER: LineMoveReceiver = {
@@ -51,6 +56,7 @@ export function useLineCorrections({
   contractId,
   editable,
   onMutated,
+  onStale,
 }: Readonly<{
   contractId: string;
   /** Whether the lines still move: a Final invoice the creator has not acknowledged (AC 1, 12). */
@@ -70,16 +76,32 @@ export function useLineCorrections({
   } | null>(null);
   // True while a move is on its way: nothing else is offered, so one press sends one request.
   const [busy, setBusy] = useState(false);
+  // Why the last move did not go through: per field for a 422, else for the move as a whole.
+  const [errors, setErrors] = useState<LineCorrectionErrors>({});
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   // The invoker: any move runs the same way, whichever one it is.
   async function run(move: LineMove) {
     setBusy(true);
+    setErrors({});
+    setRefusal(null);
     try {
       const outcome = await move.run();
       if (outcome.ok) {
         setOpen(null);
         onMutated(move.done);
+      } else if (readsAgain(outcome)) {
+        // The invoice moved under the admin (OWASP A10:2025): read it again, the move goes.
+        setOpen(null);
+        onStale(outcome.message);
+      } else if (outcome.fieldErrors) {
+        setErrors(outcome.fieldErrors);
+      } else {
+        setRefusal(outcome.message);
       }
+    } catch {
+      // A request that never answered says only to try again, and the form keeps what was typed.
+      setRefusal(FAILED);
     } finally {
       setBusy(false);
     }
@@ -106,8 +128,8 @@ export function useLineCorrections({
         }
         start={open.line.movable}
         busy={busy}
-        refusal={null}
-        errors={{}}
+        refusal={refusal}
+        errors={errors}
         onCancel={() => setOpen(null)}
         onSave={(draft) =>
           invoke(correctMove(RECEIVER, contractId, subject(open.line), draft))
@@ -118,8 +140,13 @@ export function useLineCorrections({
       />
     ) : null,
     locked: busy,
-    notice: null,
-    onEdit: (kind, line) => setOpen({ kind, line }),
+    // With no form open (a revert), the refusal is said above the lines.
+    notice: open ? null : refusal,
+    onEdit: (kind, line) => {
+      setErrors({});
+      setRefusal(null);
+      setOpen({ kind, line });
+    },
     onRevert: (_kind, line) =>
       invoke(
         revertMove(RECEIVER, contractId, {
