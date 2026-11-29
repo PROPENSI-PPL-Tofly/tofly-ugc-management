@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { AdjustmentLines } from "@/components/invoicing/adjustment-lines";
+import { AdjustmentLines, type AdjustmentControls } from "@/components/invoicing/adjustment-lines";
 import { BreakdownLines } from "@/components/invoicing/breakdown-popup";
 import {
   creatorNextStep,
@@ -120,6 +120,7 @@ export function InvoiceParts({
   onOpenContent,
   totalName = totalLabel(invoice.status),
   proof,
+  adjustmentControls,
 }: Readonly<{
   invoice: CreatorInvoice;
   onOpenContent: (contentId: string) => void;
@@ -127,6 +128,8 @@ export function InvoiceParts({
   totalName?: string;
   /** The proof to show as a row; left out, the creator's page decides. */
   proof?: PaymentProof | null;
+  /** The admin's moves on each adjustment (PBI-32, 32.4); the creator's page gives none. */
+  adjustmentControls?: AdjustmentControls;
 }>) {
   const label = totalName;
   const total = totalAmountLabel(invoice);
@@ -161,7 +164,7 @@ export function InvoiceParts({
         })}
 
         <Part title="Penyesuaian" amount={invoice.adjustments.length > 0 ? adjustmentLabel(adjusted) : DASH}>
-          {invoice.adjustments.length > 0 ? <AdjustmentLines adjustments={invoice.adjustments} /> : null}
+          {invoice.adjustments.length > 0 ? <AdjustmentLines adjustments={invoice.adjustments} controls={adjustmentControls} /> : null}
         </Part>
 
         <div
