@@ -98,3 +98,25 @@ export function revertMove(
     run: () => receiver.revert(contractId, line.target),
   };
 }
+
+/**
+ * The refusals that say the invoice moved under the admin while the Rincian was open: the creator
+ * acknowledged, it is no longer Final, another admin already reverted the line, or it is gone.
+ * A Set, so a code such as "constructor" never matches anything inherited.
+ */
+const MOVED_MEANWHILE: ReadonlySet<string> = new Set([
+  "INVOICE_ALREADY_ACKNOWLEDGED",
+  "INVOICE_NOT_FINALIZED",
+  "INVOICE_CANCELLED",
+  "INVOICE_LINE_NOT_CORRECTED",
+  "INVOICE_LINE_NOT_FOUND",
+]);
+
+/**
+ * Whether a move's answer means the Rincian is out of date and should be read again (OWASP
+ * A10:2025). 32.1 checks the invoice's state as it writes instead of a version, so the conflict
+ * is how a stale screen learns it is stale.
+ */
+export function readsAgain(outcome: ActionOutcome): boolean {
+  return !outcome.ok && MOVED_MEANWHILE.has(outcome.code);
+}
