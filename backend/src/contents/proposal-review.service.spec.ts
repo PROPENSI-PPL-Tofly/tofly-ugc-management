@@ -331,13 +331,14 @@ describe('ProposalReviewService.scheduleDue', () => {
   const NOW = new Date('2026-10-10T05:00:00.000Z');
   const OTHER = '44444444-4444-4444-8444-444444444444';
 
-  it('promotes every pending proposal due within H-1 in one statement and answers how many', async () => {
+  // PBI-37 AC 7: one an early end closed takes no more work, so it is named out of both reads.
+  it('promotes every open pending proposal due within H-1 in one statement and answers how many', async () => {
     const { client } = stubClient(pending, [ID, OTHER]);
 
     await expect(new ProposalReviewService(client, notifier()).scheduleDue(NOW)).resolves.toBe(2);
 
     expect(client.contents.updateManyAndReturn).toHaveBeenCalledWith({
-      where: { status: 'pending', deadline: { lte: new Date('2026-10-11T00:00:00.000Z') } },
+      where: { status: 'pending', closed_at: null, deadline: { lte: new Date('2026-10-11T00:00:00.000Z') } },
       data: { status: 'scheduled' },
       select: { id: true },
     });
@@ -375,7 +376,7 @@ describe('ProposalReviewService.scheduleDue', () => {
     await new ProposalReviewService(client, notifier()).scheduleDue(NOW);
 
     expect(client.contents.count).toHaveBeenCalledWith({
-      where: { status: 'pending', deadline: { lte: new Date('2026-10-11T00:00:00.000Z') } },
+      where: { status: 'pending', closed_at: null, deadline: { lte: new Date('2026-10-11T00:00:00.000Z') } },
     });
     expect(client.$transaction).not.toHaveBeenCalled();
     expect(client.contents.updateManyAndReturn).not.toHaveBeenCalled();
