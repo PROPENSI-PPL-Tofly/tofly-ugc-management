@@ -562,4 +562,16 @@ describe("correctInvoiceLine", () => {
       }),
     );
   });
+
+  // A bonus line is one per content and platform (32.1's LineKey).
+  it("puts a bonus line's correction to its content and platform's path", async () => {
+    const bonus = { component: "bonus", contentId: CONTENT, platform: "tiktok" } as const;
+
+    await expect(correctInvoiceLine(CONTRACT, bonus, CORRECTION)).resolves.toEqual({ ok: true });
+
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledWith(
+      `http://localhost:3001/invoices/${CONTRACT}/lines/performance-bonus/${CONTENT}/tiktok`,
+      expect.objectContaining({ method: "PUT" }),
+    );
+  });
 });
