@@ -412,4 +412,32 @@ describe("useLineCorrections", () => {
       ).toBeInTheDocument();
     });
   });
+
+  // As in the prototype, one form at a time: Tambah Penyesuaian or an adjustment's Ubah locks them.
+  it("offers no move while another form is open in the panel", () => {
+    render(<Host locked />);
+
+    expect(
+      screen.queryByRole("button", { name: "Ubah Nominal" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("closes an open line form once another form opens", () => {
+    const { rerender } = render(<Host />);
+    fireEvent.click(screen.getByRole("button", { name: "Ubah Nominal" }));
+
+    rerender(<Host locked />);
+    expect(
+      screen.queryByRole("region", { name: "Ubah Nominal Review Serum" }),
+    ).not.toBeInTheDocument();
+
+    // Unlocked again, the lines offer their moves; the closed form does not come back by itself.
+    rerender(<Host />);
+    expect(
+      screen.getByRole("button", { name: "Ubah Nominal" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Ubah Nominal Review Serum" }),
+    ).not.toBeInTheDocument();
+  });
 });
