@@ -20,7 +20,12 @@ import {
   type AdjustmentDraft,
   type AdjustmentErrors,
 } from "./invoice-adjustment";
-import { lineCorrectionBody, type LineCorrectionDraft, type LineTarget } from "./line-correction";
+import {
+  lineCorrectionBody,
+  validateLineCorrection,
+  type LineCorrectionDraft,
+  type LineTarget,
+} from "./line-correction";
 import { currentRole } from "./session.server";
 
 /** What an invoice move comes to: done, or why it was refused. */
@@ -191,6 +196,12 @@ export async function correctInvoiceLine(
 ): Promise<ActionOutcome> {
   const path = await linePath(contractId, target);
   if (typeof path !== "string") return path;
+
+  // Checked here too: this action is a public endpoint, not only the form's (OWASP A06:2025).
+  const fieldErrors = validateLineCorrection(draft);
+  if (Object.keys(fieldErrors).length > 0) {
+    return refuse("INVALID", "Data koreksi tidak valid", fieldErrors);
+  }
 
   return move(() => backendPut(path, lineCorrectionBody(draft)));
 }
