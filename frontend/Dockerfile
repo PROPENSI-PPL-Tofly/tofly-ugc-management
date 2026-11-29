@@ -11,6 +11,9 @@ FROM node:24-slim AS build
 # never lands in the image layers.
 ARG NEXT_PUBLIC_SENTRY_DSN
 ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
+# Which environment this image is built for; it labels every event in Sentry.
+ARG NEXT_PUBLIC_SENTRY_ENVIRONMENT
+ENV NEXT_PUBLIC_SENTRY_ENVIRONMENT=$NEXT_PUBLIC_SENTRY_ENVIRONMENT
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .

@@ -196,6 +196,7 @@ jobs:
           docker build \
             --secret id=sentry_auth_token,env=SENTRY_AUTH_TOKEN \
             --build-arg NEXT_PUBLIC_SENTRY_DSN=${{ secrets.SENTRY_FRONTEND_DSN }} \
+            --build-arg NEXT_PUBLIC_SENTRY_ENVIRONMENT=${{ github.ref_name == 'main' && 'production' || 'staging' }} \
             -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:${{ github.ref_name }}" .
           docker push "$IMAGE:${{ github.sha }}"
           docker push "$IMAGE:${{ github.ref_name }}"

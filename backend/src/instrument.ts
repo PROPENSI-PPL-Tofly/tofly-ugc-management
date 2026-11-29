@@ -7,7 +7,9 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
-  environment: process.env.NODE_ENV ?? 'development',
+  // NODE_ENV is "production" in every deployed image; the deploy names the environment.
+  environment:
+    process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
   integrations: [nodeProfilingIntegration()],
   tracesSampleRate: isProduction ? 0.1 : 1.0,
   profileSessionSampleRate: isProduction ? 0.1 : 1.0,
