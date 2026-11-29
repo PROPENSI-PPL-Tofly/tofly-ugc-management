@@ -252,7 +252,7 @@ describe('Creator proposals (e2e)', () => {
     it('opens in Content Detail with its first step by the creator, and no draft or link to send', async () => {
       const detail = await rani.client.get(`/me/contents/${proposalId}`).expect(200);
 
-      expect(detail.body).toMatchObject({ status: 'pending', waitingOn: 'admin', creatorActions: [] });
+      expect(detail.body).toMatchObject({ status: 'pending', waitingOn: 'admin', creatorActions: ['cancel_proposal'] });
       expect(detail.body.events[0]).toMatchObject({ type: 'scheduled', actor: { role: 'creator' } });
       // A proposal nobody accepted reads as missing to the hand-in routes, so no draft or link can
       // be sent for it (AC 5).
