@@ -97,6 +97,31 @@ describe('MyProposalsService.create', () => {
     });
   });
 
+  // PBI-11 AC 5: every Admin hears a proposal waits for a decision, once it is saved.
+  it('tells the Admins once the proposal is saved', async () => {
+    const { prisma, scheduling, tx } = setup();
+    const admins = {
+      proposalSubmitted: vi.fn(async () => {
+        expect(tx.content_events.create).toHaveBeenCalledOnce();
+      }),
+    };
+    const service = new MyProposalsService(prisma as unknown as ProposalsClient, scheduling, admins);
+
+    await service.create(CREATOR, INPUT);
+
+    expect(admins.proposalSubmitted).toHaveBeenCalledExactlyOnceWith({ contentId: CONTENT });
+  });
+
+  it('tells nobody of a proposal it refused', async () => {
+    const { prisma, scheduling } = setup({ contract: null });
+    const admins = { proposalSubmitted: vi.fn() };
+    const service = new MyProposalsService(prisma as unknown as ProposalsClient, scheduling, admins);
+
+    await expect(service.create(CREATOR, INPUT)).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(admins.proposalSubmitted).not.toHaveBeenCalled();
+  });
+
   it('keeps no notes when the creator wrote none', async () => {
     const { tx, service } = setup();
     tx.contents.create.mockResolvedValue({
