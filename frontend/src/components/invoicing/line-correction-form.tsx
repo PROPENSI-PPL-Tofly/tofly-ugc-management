@@ -34,6 +34,10 @@ export function LineCorrectionForm({
   part,
   systemAmount,
   start,
+  busy,
+  refusal,
+  errors,
+  onCancel,
   onSave,
   onRemove,
 }: Readonly<{
@@ -107,7 +111,7 @@ export function LineCorrectionForm({
           }
           className={FIELD}
         />
-        <FieldError message={shown.amount} />
+        <FieldError message={shown.amount ?? errors.amount} />
       </div>
 
       <div className="flex flex-col gap-1.5 text-[13px]">
@@ -130,15 +134,23 @@ export function LineCorrectionForm({
           length={Array.from(draft.reason).length}
           max={REASON_MAX_LENGTH}
         />
-        <FieldError message={shown.reason} />
+        <FieldError message={shown.reason ?? errors.reason} />
       </div>
 
+      {refusal ? (
+        <p role="alert" className="text-[13px] text-red-ink">
+          {refusal}
+        </p>
+      ) : null}
+
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="ghost">Batal</Button>
-        <Button variant="danger-outline" onClick={remove}>
+        <Button variant="ghost" onClick={onCancel} disabled={busy}>
+          Batal
+        </Button>
+        <Button variant="danger-outline" onClick={remove} disabled={busy}>
           {part === "penalty" ? "Hapus dari Penalti" : "Hapus dari Bonus"}
         </Button>
-        <Button variant="accent" onClick={save}>
+        <Button variant="accent" onClick={save} disabled={busy}>
           Simpan
         </Button>
       </div>
