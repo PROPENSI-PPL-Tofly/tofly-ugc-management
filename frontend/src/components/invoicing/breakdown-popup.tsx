@@ -73,6 +73,8 @@ export function BreakdownLines({
   const view = breakdownPopup(kind, breakdown);
   // Prefixes each name's id, so the moves of two lists on one page never point at one.
   const idPrefix = useId();
+  // As in the prototype and the adjustments: one form at a time, and no move beside it.
+  const movable = controls !== undefined && controls.editing === null && !controls.locked;
 
   return (
     <>
@@ -95,77 +97,86 @@ export function BreakdownLines({
         <p className="py-6 text-center text-[13px] text-muted">{view.empty}</p>
       ) : (
         <div>
+          {controls?.notice ? (
+            <p role="alert" className="py-1 text-[13px] text-red-ink">
+              {controls.notice}
+            </p>
+          ) : null}
           <ul className="divide-y divide-dashed divide-rule">
             {view.lines.map((line) => {
               const { contentId } = line;
               const nameId = `${idPrefix}-${line.key}`;
+              const editing = controls?.editing?.kind === kind && controls.editing.key === line.key;
 
               return (
-                <li key={line.key} className={ROW}>
-                  <div className="min-w-0">
-                    {contentId === null ? (
-                      <strong id={nameId} className="wrap-anywhere">
-                        {line.name}
-                      </strong>
-                    ) : (
-                      <button
-                        id={nameId}
-                        type="button"
-                        title="Buka detail konten"
-                        className={NAME}
-                        onClick={() => onOpenContent(contentId)}
-                      >
-                        {line.name}
-                      </button>
-                    )}
-                    <p className="text-xs text-muted">{line.detail}</p>
-                    {audience === "creator" && line.correction ? (
-                      <>
-                        <Pill tone="amber">Disesuaikan Admin</Pill>
-                        <p className="mt-0.5 text-xs text-muted wrap-anywhere">{`Alasan: ${line.correction.reason}`}</p>
-                      </>
-                    ) : null}
-                    {/* PBI-32 (32.3): the admin reads what the system counted and why it changed. */}
-                    {audience === "admin" && line.correction ? (
-                      <span className="mt-0.5 flex items-center gap-1">
-                        <Pill tone="amber">Diubah Admin</Pill>
-                        <InfoTip
-                          label="Tentang koreksi"
-                          text={
-                            <>
-                              <span className="block">{`Hitungan sistem: ${line.correction.systemAmount}`}</span>
-                              <span className="block wrap-anywhere">{`Alasan: ${line.correction.reason}`}</span>
-                            </>
-                          }
-                        />
-                      </span>
-                    ) : null}
-                    {controls && line.movable ? (
-                      <span className="mt-1 flex flex-wrap gap-1">
-                        <Button
-                          variant="ghost"
-                          className={MOVE}
-                          aria-describedby={nameId}
-                          onClick={() => controls.onEdit(kind, line)}
+                <li key={line.key}>
+                  <div className={ROW}>
+                    <div className="min-w-0">
+                      {contentId === null ? (
+                        <strong id={nameId} className="wrap-anywhere">
+                          {line.name}
+                        </strong>
+                      ) : (
+                        <button
+                          id={nameId}
+                          type="button"
+                          title="Buka detail konten"
+                          className={NAME}
+                          onClick={() => onOpenContent(contentId)}
                         >
-                          Ubah Nominal
-                        </Button>
-                        {line.correction ? (
+                          {line.name}
+                        </button>
+                      )}
+                      <p className="text-xs text-muted">{line.detail}</p>
+                      {audience === "creator" && line.correction ? (
+                        <>
+                          <Pill tone="amber">Disesuaikan Admin</Pill>
+                          <p className="mt-0.5 text-xs text-muted wrap-anywhere">{`Alasan: ${line.correction.reason}`}</p>
+                        </>
+                      ) : null}
+                      {/* PBI-32 (32.3): the admin reads what the system counted and why it changed. */}
+                      {audience === "admin" && line.correction ? (
+                        <span className="mt-0.5 flex items-center gap-1">
+                          <Pill tone="amber">Diubah Admin</Pill>
+                          <InfoTip
+                            label="Tentang koreksi"
+                            text={
+                              <>
+                                <span className="block">{`Hitungan sistem: ${line.correction.systemAmount}`}</span>
+                                <span className="block wrap-anywhere">{`Alasan: ${line.correction.reason}`}</span>
+                              </>
+                            }
+                          />
+                        </span>
+                      ) : null}
+                      {movable && line.movable ? (
+                        <span className="mt-1 flex flex-wrap gap-1">
                           <Button
                             variant="ghost"
                             className={MOVE}
                             aria-describedby={nameId}
-                            onClick={() => controls.onRevert(kind, line)}
+                            onClick={() => controls.onEdit(kind, line)}
                           >
-                            Kembalikan ke Hitungan Sistem
+                            Ubah Nominal
                           </Button>
-                        ) : null}
-                      </span>
-                    ) : null}
+                          {line.correction ? (
+                            <Button
+                              variant="ghost"
+                              className={MOVE}
+                              aria-describedby={nameId}
+                              onClick={() => controls.onRevert(kind, line)}
+                            >
+                              Kembalikan ke Hitungan Sistem
+                            </Button>
+                          ) : null}
+                        </span>
+                      ) : null}
                   </div>
                   <span className={`whitespace-nowrap tabular-nums ${TONES[line.tone]}`}>
                     {line.amount}
                   </span>
+                  </div>
+                  {editing ? controls.editor : null}
                 </li>
               );
             })}
