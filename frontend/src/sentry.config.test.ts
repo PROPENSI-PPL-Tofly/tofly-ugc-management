@@ -44,6 +44,26 @@ describe("Sentry server/edge boot configs", () => {
     );
   });
 
+  it.each(CONFIGS)("%s config labels events with the environment of the image", async (_name, path) => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_ENVIRONMENT", "staging");
+    vi.resetModules();
+
+    await import(path);
+
+    expect(init).toHaveBeenCalledWith(expect.objectContaining({ environment: "staging" }));
+  });
+
+  it.each(CONFIGS)("%s config falls back to NODE_ENV when the label is empty", async (_name, path) => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_ENVIRONMENT", "");
+    vi.resetModules();
+
+    await import(path);
+
+    expect(init).toHaveBeenCalledWith(expect.objectContaining({ environment: "development" }));
+  });
+
   it("answers the browser's tunnel on the Node server, for our own DSN only", async () => {
     vi.resetModules();
 

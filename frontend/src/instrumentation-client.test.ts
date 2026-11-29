@@ -52,6 +52,26 @@ describe("instrumentation-client", () => {
     expect(init).toHaveBeenCalledWith(expect.objectContaining({ tunnel: true }));
   });
 
+  // NODE_ENV is "production" in every image, so it cannot tell staging from production.
+  it("labels events with the environment the image was built for", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_ENVIRONMENT", "staging");
+
+    await loadClient();
+
+    expect(init).toHaveBeenCalledWith(expect.objectContaining({ environment: "staging" }));
+  });
+
+  // Docker passes an unset build arg on as an empty string, not as undefined.
+  it.each(["", undefined])("falls back to NODE_ENV when the label is %o", async (label) => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_ENVIRONMENT", label);
+
+    await loadClient();
+
+    expect(init).toHaveBeenCalledWith(expect.objectContaining({ environment: "development" }));
+  });
+
   it("adds no feedback button to the pages: no PBI asks for one", async () => {
     await loadClient();
 

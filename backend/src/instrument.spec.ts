@@ -55,6 +55,29 @@ describe('instrument.ts — Sentry boot wiring', () => {
     );
   });
 
+  // Both deployed images run with NODE_ENV=production, so it cannot tell staging from production.
+  it('labels events with the environment it was deployed to', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('SENTRY_ENVIRONMENT', 'staging');
+
+    await loadInstrument();
+
+    expect(init).toHaveBeenCalledWith(
+      expect.objectContaining({ environment: 'staging', tracesSampleRate: 0.1 }),
+    );
+  });
+
+  it('falls back to NODE_ENV when the label is empty', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('SENTRY_ENVIRONMENT', '');
+
+    await loadInstrument();
+
+    expect(init).toHaveBeenCalledWith(
+      expect.objectContaining({ environment: 'production' }),
+    );
+  });
+
   it('stays a no-op when no DSN is configured', async () => {
     vi.stubEnv('SENTRY_DSN', undefined as unknown as string);
 
