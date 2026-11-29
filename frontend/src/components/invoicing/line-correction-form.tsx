@@ -31,9 +31,11 @@ function FieldError({ message }: Readonly<{ message?: string }>) {
  */
 export function LineCorrectionForm({
   name,
+  part,
   systemAmount,
   start,
   onSave,
+  onRemove,
 }: Readonly<{
   /** The line's content, which names the form. */
   name: string;
@@ -69,6 +71,13 @@ export function LineCorrectionForm({
     const found = validateLineCorrection(draft);
     setShown(found);
     if (Object.keys(found).length === 0) onSave(draft);
+  }
+
+  // Hapus dari … sends 0 whatever the amount field holds, so only the reason is checked.
+  function remove() {
+    const found = validateLineCorrection({ amount: "0", reason: draft.reason });
+    setShown(found);
+    if (Object.keys(found).length === 0) onRemove(draft.reason);
   }
 
   return (
@@ -126,7 +135,9 @@ export function LineCorrectionForm({
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost">Batal</Button>
-        <Button variant="danger-outline">Hapus dari Penalti</Button>
+        <Button variant="danger-outline" onClick={remove}>
+          {part === "penalty" ? "Hapus dari Penalti" : "Hapus dari Bonus"}
+        </Button>
         <Button variant="accent" onClick={save}>
           Simpan
         </Button>
