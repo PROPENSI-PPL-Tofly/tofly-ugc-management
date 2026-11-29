@@ -8,6 +8,7 @@ import {
 } from "@/lib/my-tasks";
 import { fetchMyTasks } from "@/lib/my-tasks.server";
 import { fetchAllMyTasks } from "@/lib/task-calendar.server";
+import { loadProposalWindow } from "@/lib/creator-proposal.server";
 import TaskSayaPage from "./page";
 
 vi.mock("@/lib/my-tasks.server", () => ({
@@ -16,6 +17,11 @@ vi.mock("@/lib/my-tasks.server", () => ({
 
 vi.mock("@/lib/task-calendar.server", () => ({
   fetchAllMyTasks: vi.fn(),
+}));
+
+// PBI-14 (14.2): closed unless a test opens it, so the other tests see no Ajukan Konten.
+vi.mock("@/lib/creator-proposal.server", () => ({
+  loadProposalWindow: vi.fn().mockResolvedValue({ kind: "closed" }),
 }));
 
 const { replace, redirect } = vi.hoisted(() => ({
@@ -186,11 +192,11 @@ describe("Tugas Saya page", () => {
   it("lists without a status it does not know, and says so", async () => {
     mockedFetch.mockResolvedValue(answer());
 
-    await renderPage({ status: "pending" });
+    await renderPage({ status: "proposed" });
 
     expect(mockedFetch).toHaveBeenCalledWith(DEFAULT_MY_TASKS_PARAMS, TODAY);
     expect(screen.getByRole("status")).toHaveTextContent(
-        "Status “pending” tidak dikenal dan diabaikan.",
+        "Status “proposed” tidak dikenal dan diabaikan.",
     );
   });
 
@@ -198,14 +204,14 @@ describe("Tugas Saya page", () => {
   it("names every status it does not know, and keeps the ones it does", async () => {
     mockedFetch.mockResolvedValue(answer());
 
-    await renderPage({ status: "pending,scheduled,bogus" });
+    await renderPage({ status: "proposed,scheduled,bogus" });
 
     expect(mockedFetch).toHaveBeenCalledWith(
         { ...DEFAULT_MY_TASKS_PARAMS, status: ["scheduled"] },
         TODAY,
     );
     const notice = screen.getByRole("status");
-    expect(notice).toHaveTextContent("Status “pending”, “bogus” tidak dikenal dan diabaikan.");
+    expect(notice).toHaveTextContent("Status “proposed”, “bogus” tidak dikenal dan diabaikan.");
     expect(notice).not.toHaveTextContent("semua tugas");
   });
 
@@ -546,5 +552,53 @@ describe("Tugas Saya's list head", () => {
 
     const header = screen.getByRole("heading", { level: 1, name: "Tugas Saya" }).parentElement as HTMLElement;
     expect(within(header).getByRole("group", { name: "Tampilan tugas" })).toBeInTheDocument();
+  });
+});
+
+// PBI-14 (14.2) AC 1 and AC 3: "Ajukan Konten" sits in Task Saya for a creator with a running
+// contract, and the list never depends on it.
+describe("Tugas Saya page, Ajukan Konten", () => {
+  const proposalWindow = vi.mocked(loadProposalWindow);
+
+  beforeEach(() => {
+    mockedFetch.mockReset();
+    proposalWindow.mockReset();
+    window.history.pushState({}, "", "/creator/tasks");
+  });
+
+  it("offers + Ajukan Konten beside the view toggle when the creator may propose", async () => {
+    mockedFetch.mockResolvedValue(answer());
+    proposalWindow.mockResolvedValue({ kind: "open", window: { first: "2026-11-21", last: "2026-12-26" } });
+
+    await renderPage();
+
+    const header = screen.getByRole("heading", { level: 1, name: "Tugas Saya" }).parentElement as HTMLElement;
+    expect(within(header).getByRole("button", { name: "+ Ajukan Konten" })).toBeInTheDocument();
+    expect(proposalWindow).toHaveBeenCalledWith(TODAY);
+  });
+
+  it("offers nothing, and names nothing, to a creator who may not propose", async () => {
+    mockedFetch.mockResolvedValue(answer());
+    proposalWindow.mockResolvedValue({ kind: "closed" });
+
+    await renderPage();
+
+    expect(screen.queryByRole("button", { name: "+ Ajukan Konten" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ajukan Konten belum bisa dimuat/)).not.toBeInTheDocument();
+  });
+
+  // A read that failed is not a "no": the creator is told the button could not load.
+  it("says Ajukan Konten could not load when its read failed, and still lists the tasks", async () => {
+    mockedFetch.mockResolvedValue(answer());
+    proposalWindow.mockResolvedValue({ kind: "failed" });
+
+    await renderPage();
+
+    expect(screen.queryByRole("button", { name: "+ Ajukan Konten" })).not.toBeInTheDocument();
+    expect(screen.getByText("Ajukan Konten belum bisa dimuat. Coba muat ulang beberapa saat lagi.")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(screen.getByText("Evg_1_RanggaPratama_12102026")).toBeInTheDocument();
   });
 });

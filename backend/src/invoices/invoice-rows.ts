@@ -50,6 +50,7 @@ export const INVOICE_SELECT = {
       id: true,
       start_date: true,
       end_date: true,
+      original_end_date: true,
       content_quota: true,
       fixed_rate: true,
     },
@@ -85,11 +86,22 @@ export const CONTENT_SELECT = {
   },
 } satisfies Prisma.contentsSelect;
 
-export type InvoiceCreatorRow = Prisma.creatorsGetPayload<{
+type SelectedCreatorRow = Prisma.creatorsGetPayload<{
   select: typeof INVOICE_SELECT;
 }>;
 
-export type InvoiceContractRow = InvoiceCreatorRow['contracts'][number];
+type SelectedContractRow = SelectedCreatorRow['contracts'][number];
+
+/**
+ * A contract as an invoice reads it. Only the lists read the early end (PBI-37), to show it; a
+ * write such as Finalize calculates without it, so its row may leave the column out.
+ */
+export type InvoiceContractRow = Omit<SelectedContractRow, 'original_end_date'> &
+  Partial<Pick<SelectedContractRow, 'original_end_date'>>;
+
+export type InvoiceCreatorRow = Omit<SelectedCreatorRow, 'contracts'> & {
+  contracts: InvoiceContractRow[];
+};
 
 export type InvoiceContentRow = Prisma.contentsGetPayload<{
   select: typeof CONTENT_SELECT;
@@ -426,6 +438,7 @@ export function toInvoiceItem(
       endDate: calendarDay(contractRow.end_date),
       lastDay: contractLastDay(contract),
       period: periodNumber(row, contractRow),
+      ...(contractRow.original_end_date && { endedEarly: true }),
     },
     components: snapshot
       ? {

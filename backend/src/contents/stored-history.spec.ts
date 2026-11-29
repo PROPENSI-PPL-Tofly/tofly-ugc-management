@@ -22,6 +22,24 @@ describe('fromStoredHistory', () => {
     expect(event.actor.role).toBe('system');
   });
 
+  // PBI-14 AC 1: "Catatan untuk Admin" reads on the proposal's first step, as a draft's note does.
+  it('reads the note a creator sent with a proposal, and none where none was sent', () => {
+    const scheduled = (event_data: Record<string, unknown>): StoredEventRow => ({
+      id: 'event-1',
+      event_type: 'Scheduled',
+      actor_name: 'Rani Kusuma',
+      actor_role: 'creator',
+      occurred_at: new Date('2026-11-21T03:00:00.000Z'),
+      event_data,
+    });
+
+    const [noted] = fromStoredHistory([scheduled({ note: 'Pakai produk di rumah.' })]);
+    const [plain] = fromStoredHistory([scheduled({})]);
+
+    expect(noted.payload).toEqual({ note: 'Pakai produk di rumah.' });
+    expect(plain).not.toHaveProperty('payload');
+  });
+
   // PBI-27 AC 16, 17: a number step shows what moved, and only that.
   it.each(['Performance Entered', 'Performance Replaced'])(
     'reads what moved on a %s step',

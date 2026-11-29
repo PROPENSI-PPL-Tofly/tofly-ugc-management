@@ -32,6 +32,8 @@ export interface InvoiceContractDto {
   lastDay: string;
   /** Which of the creator's contracts this is, from 1 in the order they started. */
   period: number;
+  /** Only on a contract ended early (PBI-37), whose endDate is then its last day. */
+  endedEarly?: true;
 }
 
 export interface InvoiceAdjustmentDto {

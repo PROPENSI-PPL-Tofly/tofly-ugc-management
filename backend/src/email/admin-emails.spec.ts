@@ -17,6 +17,7 @@ function setup(
     contents: {
       findUnique: vi.fn().mockResolvedValue({
         name: 'Promo Lebaran',
+        deadline: new Date('2026-12-20T00:00:00.000Z'),
         contracts: { creators: CREATOR_NAMES },
       }),
     },
@@ -51,6 +52,7 @@ describe('AdminEmails', () => {
       where: { id: CONTENT },
       select: {
         name: true,
+        deadline: true,
         contracts: {
           select: { creators: { select: { first_name: true, middle_name: true, last_name: true } } },
         },
@@ -66,6 +68,36 @@ describe('AdminEmails', () => {
       ],
       data: { contentId: CONTENT, contentName: 'Promo Lebaran', creatorName: 'Rangga Pratama' },
     });
+  });
+
+  // AC 5: a proposal (PBI-14) waits for a decision too, with the deadline it must beat.
+  it('tells every Admin a creator proposed a content, once per proposal', async () => {
+    const { notifier, emails } = setup();
+
+    await emails.proposalSubmitted({ contentId: CONTENT });
+
+    expect(notifier.notifyAll).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        eventKey: `proposal_submitted:${CONTENT}`,
+        template: 'proposal_submitted',
+        data: {
+          contentId: CONTENT,
+          contentName: 'Promo Lebaran',
+          deadline: '2026-12-20',
+          creatorName: 'Rangga Pratama',
+        },
+      }),
+    );
+  });
+
+  // Withdrawn before the email was built: there is nothing left to review.
+  it('sends nothing for a proposal that is already gone', async () => {
+    const { prisma, notifier, emails } = setup();
+    prisma.contents.findUnique.mockResolvedValue(null);
+
+    await emails.proposalSubmitted({ contentId: CONTENT });
+
+    expect(notifier.notifyAll).not.toHaveBeenCalled();
   });
 
   it('tells every Admin a creator acknowledged the invoice, once per invoice', async () => {
