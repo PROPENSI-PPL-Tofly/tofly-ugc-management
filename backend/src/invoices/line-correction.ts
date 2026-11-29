@@ -18,6 +18,7 @@ import type { InvoiceLine, SocialPlatform } from './invoice-component.js';
 import { MAX_ADJUSTMENT } from './manual-adjustment.js';
 import { adjustedTotals, sumAdjustments } from './invoice-rows.js';
 import { Prisma } from '@prisma/client';
+import { ADMIN_ACTOR_NAME } from '../contents/content-event-actors.js';
 
 /** The parts of the breakdown made of per-content lines an admin may correct (AC 1). */
 export type CorrectableComponent = 'penalty' | 'performanceBonus';
@@ -47,6 +48,11 @@ export interface LineCorrection {
   systemAmount: number;
   reason: string;
   actorId: string;
+  /**
+   * The admin who made it, by name else email (AC 8). Read live on the admin's and the creator's
+   * reads, as an adjustment's actorName is; never stored in the snapshot.
+   */
+  actorName?: string;
   correctedAt: string;
 }
 
@@ -58,6 +64,8 @@ export interface LineCorrectionEntry {
   /** Null on a revert, which asks for a confirmation only (AC 4). */
   reason: string | null;
   actorId: string;
+  /** Who, by name else email (AC 8); read live, never stored, as LineCorrection.actorName. */
+  actorName?: string;
   at: string;
 }
 
@@ -234,21 +242,84 @@ function lineForCreator({
       correction: {
         systemAmount: correction.systemAmount,
         reason: correction.reason,
+        ...(correction.actorName !== undefined && {
+          actorName: correction.actorName,
+        }),
         correctedAt: correction.correctedAt,
       },
     }),
     ...(corrections && {
       corrections: corrections.map(
-        ({ action, oldAmount, newAmount, reason, at }) => ({
+        ({ action, oldAmount, newAmount, reason, actorName, at }) => ({
           action,
           oldAmount,
           newAmount,
           reason,
+          ...(actorName !== undefined && { actorName }),
           at,
         }),
       ),
     }),
   };
+}
+
+/** The lines whose corrections a read names: one per content and platform, in both parts. */
+type NameableSnapshot = Pick<InvoiceSnapshotDto, CorrectableComponent>;
+
+const CORRECTABLE: readonly CorrectableComponent[] = [
+  'penalty',
+  'performanceBonus',
+];
+
+/** Every admin id behind a correction or a history entry, once each, for one names query. */
+export function correctionActorIds(snapshot: NameableSnapshot): string[] {
+  const ids = new Set<string>();
+  for (const key of CORRECTABLE) {
+    for (const line of snapshot[key].lines) {
+      if (line.correction) ids.add(line.correction.actorId);
+      for (const entry of line.corrections ?? []) ids.add(entry.actorId);
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * The snapshot with each correction named by the account behind its id (AC 8). An id no account
+ * answers for reads as Admin, as an adjustment's does. Lines nobody corrected stay the same
+ * objects, and the snapshot given is never changed.
+ */
+export function withCorrectionNames<T extends NameableSnapshot>(
+  snapshot: T,
+  names: ReadonlyMap<string, string>,
+): T {
+  const nameOf = (id: string) => names.get(id) ?? ADMIN_ACTOR_NAME;
+  const named = (line: InvoiceLine): InvoiceLine =>
+    !line.correction && !line.corrections
+      ? line
+      : {
+          ...line,
+          ...(line.correction && {
+            correction: {
+              ...line.correction,
+              actorName: nameOf(line.correction.actorId),
+            },
+          }),
+          ...(line.corrections && {
+            corrections: line.corrections.map((entry) => ({
+              ...entry,
+              actorName: nameOf(entry.actorId),
+            })),
+          }),
+        };
+
+  const result = { ...snapshot };
+  for (const key of CORRECTABLE) {
+    const component = snapshot[key];
+    if (component.lines.some((line) => line.correction || line.corrections)) {
+      result[key] = { ...component, lines: component.lines.map(named) };
+    }
+  }
+  return result;
 }
 
 function matches(line: InvoiceLine, key: LineKey): boolean {
