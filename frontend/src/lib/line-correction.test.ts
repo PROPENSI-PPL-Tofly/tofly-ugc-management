@@ -2,6 +2,7 @@ import {
   AMOUNT_INVALID,
   AMOUNT_REQUIRED,
   AMOUNT_TOO_LARGE,
+  REASON_TOO_LONG,
   REASON_REQUIRED,
   validateLineCorrection,
   type LineCorrectionDraft,
@@ -95,6 +96,28 @@ describe("validateLineCorrection", () => {
       expect(REASON_REQUIRED).toBe("Alasan wajib diisi");
     },
   );
+
+  // The backend counts Array.from(reason.trim()): Unicode code points, not the UTF-16 units
+  // .length counts ("😀".length is 2) and not what a reader sees as one ("👍🏽" is two points).
+  it.each([
+    { name: "500 letters", reason: "a".repeat(500) },
+    { name: "500 emoji, 1000 UTF-16 units", reason: "😀".repeat(500) },
+    { name: "250 toned thumbs, 500 code points", reason: "👍🏽".repeat(250) },
+    { name: "500 letters inside spaces", reason: `  ${"a".repeat(500)}\n` },
+  ])("takes $name as within 500 characters", ({ reason }) => {
+    expect(validateLineCorrection(draft({ reason }))).toStrictEqual({});
+  });
+
+  it.each([
+    { name: "501 letters", reason: "a".repeat(501) },
+    { name: "501 emoji", reason: "😀".repeat(501) },
+    { name: "251 toned thumbs, 502 code points", reason: "👍🏽".repeat(251) },
+  ])("refuses $name in the backend's words", ({ reason }) => {
+    expect(validateLineCorrection(draft({ reason }))).toStrictEqual({
+      reason: REASON_TOO_LONG,
+    });
+    expect(REASON_TOO_LONG).toBe("Alasan maksimal 500 karakter");
+  });
 
   it("names every field that needs fixing at once, so the form shows them together", () => {
     expect(
