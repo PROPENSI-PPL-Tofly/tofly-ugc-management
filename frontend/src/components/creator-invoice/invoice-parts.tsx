@@ -121,6 +121,7 @@ export function InvoiceParts({
   totalName = totalLabel(invoice.status),
   proof,
   adjustmentControls,
+  audience = "creator",
 }: Readonly<{
   invoice: CreatorInvoice;
   onOpenContent: (contentId: string) => void;
@@ -130,6 +131,8 @@ export function InvoiceParts({
   proof?: PaymentProof | null;
   /** The admin's moves on each adjustment (PBI-32, 32.4); the creator's page gives none. */
   adjustmentControls?: AdjustmentControls;
+  /** Who reads the Rincian: the creator's page unless the admin's panel says otherwise. */
+  audience?: "admin" | "creator";
 }>) {
   const label = totalName;
   const total = totalAmountLabel(invoice);
@@ -158,7 +161,12 @@ export function InvoiceParts({
               amount={amount}
               tone={tone}
             >
-              {opens ? <BreakdownLines kind={kind} breakdown={invoice.breakdown} onOpenContent={onOpenContent} /> : null}
+              {opens ? <BreakdownLines
+                  kind={kind}
+                  breakdown={invoice.breakdown}
+                  onOpenContent={onOpenContent}
+                  audience={audience}
+                /> : null}
             </Part>
           );
         })}

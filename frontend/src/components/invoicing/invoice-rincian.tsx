@@ -136,6 +136,7 @@ export function InvoiceRincian({
               totalName={label}
               proof={view.proof}
               adjustmentControls={adjustmentControls}
+              audience="admin"
             />
           ) : (
             <div className="flex flex-col gap-4">

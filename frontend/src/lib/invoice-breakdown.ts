@@ -51,6 +51,18 @@ export interface SpecificBonusLine {
   amount: number;
 }
 
+/**
+ * A penalty or bonus line an admin corrected after Finalize (PBI-32): what Finalize froze and why
+ * it changed. Absent on a line at its system amount.
+ */
+export interface LineCorrection {
+  /** What Finalize froze; the line's amount is the corrected one. */
+  systemAmount: number;
+  reason: string;
+  /** ISO instant. */
+  correctedAt: string;
+}
+
 /** The highest performance tier a content reached on one platform. */
 export interface PerformanceBonusLine {
   kind: "performance";
@@ -75,6 +87,8 @@ export interface PerformanceBonusLine {
   state?: DataState | null;
   /** When an admin typed the numbers in, ISO; null when never. */
   manualAt?: string | null;
+  /** Set while an admin's correction stands (PBI-32). */
+  correction?: LineCorrection;
 }
 
 export type BonusLine = SpecificBonusLine | PerformanceBonusLine;
@@ -104,6 +118,8 @@ export interface PenaltyLine {
   amount: number;
   /** True while the days still count: the content is not in and the cap is not reached. */
   ongoing: boolean;
+  /** Set while an admin's correction stands (PBI-32). */
+  correction?: LineCorrection;
 }
 
 /** One creator's running invoice, column by column, as the popups read it. */
@@ -147,6 +163,8 @@ export interface BreakdownPopupLine {
   detail: string;
   amount: string;
   tone: BreakdownTone;
+  /** Why an admin corrected the line, and what Finalize froze; absent on an uncorrected line. */
+  correction?: { reason: string; systemAmount: string };
 }
 
 export interface BreakdownPopupView {
@@ -257,6 +275,12 @@ function bonusDetail(line: BonusLine): string {
   return [platform, reached, tier, ...sourceDetail(line)].join(" · ");
 }
 
+/** A corrected line's reason and frozen amount, for the Rincian to say; nothing on any other. */
+function correctionOf(line: { correction?: LineCorrection }): Pick<Described, "correction"> {
+  const { correction } = line;
+  return correction ? { correction: { reason: correction.reason, systemAmount: formatRupiah(correction.systemAmount) } } : {};
+}
+
 /** One bonus line, its detail ending with the invoice's lock wording ("" while it runs). */
 function bonus(line: BonusLine, lock: string): Described {
   // A line that earned nothing (no data, or below Tier 1) reads "Rp0", never "+ Rp0"; one still
@@ -269,6 +293,7 @@ function bonus(line: BonusLine, lock: string): Described {
     detail: bonusDetail(line) + lock,
     amount: waiting ? WAITING_FOR_DATA : amount,
     tone: "plain",
+    ...(line.kind === "performance" && correctionOf(line)),
   };
 }
 
@@ -313,6 +338,7 @@ function penalty(line: PenaltyLine): Described {
     detail: line.ongoing ? `${counted} · berjalan` : counted,
     amount: formatDeduction(line.amount),
     tone: "danger",
+    ...correctionOf(line),
   };
 }
 
