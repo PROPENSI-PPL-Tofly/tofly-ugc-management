@@ -14,6 +14,11 @@ import {
   type ContentScheduling,
 } from '../deadline-buffer/deadline-scheduling.js';
 import { DEFAULT_BUFFER_DAYS } from '../deadline-buffer/deadline-window.js';
+import {
+  ADMIN_NOTIFIER,
+  noAdminEmail,
+  type AdminNotifier,
+} from '../email/admin-notifier.js';
 import { lockContractRow } from '../invoices/contract-lock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { proposalDeadlineError, type NewProposal } from './my-proposal.js';
@@ -91,6 +96,9 @@ export class MyProposalsService implements ProposalKeeper {
     @Optional()
     @Inject(CONTENT_SCHEDULING)
     scheduling?: ContentScheduling,
+    @Optional()
+    @Inject(ADMIN_NOTIFIER)
+    private readonly admins: Pick<AdminNotifier, 'proposalSubmitted'> = noAdminEmail,
   ) {
     this.scheduling = scheduling ?? {
       today: () => new Date(),
@@ -107,7 +115,7 @@ export class MyProposalsService implements ProposalKeeper {
     const now = this.scheduling.today();
     const bufferDays = await this.scheduling.bufferDays();
 
-    return this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx): Promise<CreatedProposal> => {
       const today = new Date(`${jakartaDay(now)}T00:00:00.000Z`);
       const running = {
         where: {
@@ -188,6 +196,9 @@ export class MyProposalsService implements ProposalKeeper {
         status: 'pending',
       };
     });
+    // PBI-11 (AC 5, AC 9): once the proposal is saved; the email never fails it.
+    await this.admins.proposalSubmitted({ contentId: created.id });
+    return created;
   }
 
   /**

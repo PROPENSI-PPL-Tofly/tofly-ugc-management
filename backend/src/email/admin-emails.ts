@@ -11,6 +11,13 @@ import { EmailNotifier, errorKind, type EmailEvent, type EmailRecipient } from '
 
 const CREATOR_NAMES = { first_name: true, middle_name: true, last_name: true } as const;
 
+/** What an Admin email says of a content: its name, its deadline and whose it is. */
+const CONTENT_FACTS = {
+  name: true,
+  deadline: true,
+  contracts: { select: { creators: { select: CREATOR_NAMES } } },
+} as const;
+
 /** The slice of Prisma the adapter reads, so tests hand in a stub of just that. */
 export interface AdminEmailClient {
   users: {
@@ -23,8 +30,8 @@ export interface AdminEmailClient {
   contents: {
     findUnique(args: {
       where: { id: string };
-      select: { name: true; contracts: { select: { creators: { select: typeof CREATOR_NAMES } } } };
-    }): Promise<{ name: string; contracts: { creators: NameParts | null } } | null>;
+      select: typeof CONTENT_FACTS;
+    }): Promise<{ name: string; deadline: Date; contracts: { creators: NameParts | null } } | null>;
   };
   contracts: {
     findUnique(args: {
@@ -53,7 +60,7 @@ export class AdminEmails implements AdminNotifier {
     return this.reach('draft_submitted', async () => {
       const content = await this.prisma.contents.findUnique({
         where: { id: contentId },
-        select: { name: true, contracts: { select: { creators: { select: CREATOR_NAMES } } } },
+        select: CONTENT_FACTS,
       });
       if (!content) return null;
       return {
@@ -62,6 +69,27 @@ export class AdminEmails implements AdminNotifier {
         data: {
           contentId,
           contentName: content.name,
+          creatorName: creatorName(content.contracts.creators),
+        },
+      };
+    });
+  }
+
+  proposalSubmitted({ contentId }: { contentId: string }) {
+    return this.reach('proposal_submitted', async () => {
+      const content = await this.prisma.contents.findUnique({
+        where: { id: contentId },
+        select: CONTENT_FACTS,
+      });
+      if (!content) return null;
+      return {
+        eventKey: `proposal_submitted:${contentId}`,
+        template: 'proposal_submitted',
+        data: {
+          contentId,
+          contentName: content.name,
+          // A Postgres `date` arrives as midnight UTC, so the ISO day is its first ten characters.
+          deadline: content.deadline.toISOString().slice(0, 10),
           creatorName: creatorName(content.contracts.creators),
         },
       };
