@@ -4,6 +4,7 @@ import {
   AMOUNT_TOO_LARGE,
   canCorrectLines,
   lineCorrectionBody,
+  limitReason,
   REASON_TOO_LONG,
   REASON_REQUIRED,
   validateLineCorrection,
@@ -171,5 +172,46 @@ describe("canCorrectLines", () => {
     "cancelled",
   ] as const)("keeps the lines of a %s invoice where they are", (status) => {
     expect(canCorrectLines(status)).toBe(false);
+  });
+});
+
+// The Alasan field keeps what is typed or pasted within 500 characters, counted as 32.1 counts
+// them (Array.from): code points, not the UTF-16 units a browser's maxLength counts.
+describe("limitReason", () => {
+  it.each([
+    { name: "nothing", reason: "" },
+    { name: "500 letters", reason: "a".repeat(500) },
+    { name: "500 emoji, 1000 UTF-16 units", reason: "😀".repeat(500) },
+    { name: "250 toned thumbs, 500 code points", reason: "👍🏽".repeat(250) },
+  ])("keeps $name as typed", ({ reason }) => {
+    expect(limitReason(reason)).toBe(reason);
+  });
+
+  it.each([
+    { name: "501 letters", reason: "a".repeat(501), kept: "a".repeat(500) },
+    {
+      name: "a paste of 600 emoji",
+      reason: "😀".repeat(600),
+      kept: "😀".repeat(500),
+    },
+    {
+      name: "251 toned thumbs",
+      reason: "👍🏽".repeat(251),
+      kept: "👍🏽".repeat(250),
+    },
+  ])(
+    "cuts $name at the 500th code point, never inside one",
+    ({ reason, kept }) => {
+      expect(limitReason(reason)).toBe(kept);
+      expect(Array.from(limitReason(reason))).toHaveLength(500);
+    },
+  );
+
+  // A toned emoji is two code points; when only one fits, 32.1 counts it as the 500th and the
+  // tone is the 501st, so the cut keeps the thumb and drops its tone, as the backend would count.
+  it("keeps the thumb and drops its tone when only one of its two code points fits", () => {
+    expect(limitReason("a" + "👍🏽".repeat(250))).toBe(
+      "a" + "👍🏽".repeat(249) + "👍",
+    );
   });
 });
