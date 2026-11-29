@@ -345,6 +345,23 @@ describe("BreakdownLines, a corrected line", () => {
     );
   });
 
+  // OWASP A05:2025: a reason is typed by an admin and read by others. The prototype builds this tip
+  // as HTML; here it is text, so markup in a reason is shown and never run.
+  it("shows markup in a reason as the characters typed, never as an element", () => {
+    const reason = '<img src=x onerror="alert(1)"></span><script>alert(2)</script>';
+    const injected: InvoiceBreakdown = {
+      ...CORRECTED,
+      penalty: {
+        ...CORRECTED.penalty,
+        lines: [{ ...CORRECTED.penalty.lines[0], correction: { systemAmount: 150000, reason, correctedAt: "2026-11-25T03:00:00Z" } }],
+      },
+    };
+    const { container } = render(<BreakdownLines kind="penalty" breakdown={injected} onOpenContent={vi.fn()} />);
+
+    expect(screen.getByRole("tooltip")).toHaveTextContent(`Alasan: ${reason}`);
+    expect(container.querySelector("img, script")).toBeNull();
+  });
+
   it("labels neither a line at its system amount nor the creator's line Diubah Admin", () => {
     const { unmount } = render(<BreakdownLines kind="penalty" breakdown={BREAKDOWN} onOpenContent={vi.fn()} />);
     expect(screen.queryByText("Diubah Admin")).not.toBeInTheDocument();
