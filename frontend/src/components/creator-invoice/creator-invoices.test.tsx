@@ -196,7 +196,7 @@ describe("CreatorInvoices", () => {
       fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
 
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-      expect(acknowledgeInvoice).toHaveBeenCalledWith(FINALIZED.contractId);
+      expect(acknowledgeInvoice).toHaveBeenCalledWith(FINALIZED.contractId, undefined);
       expect(screen.getByText("Invoice sudah di-acknowledge.")).toBeInTheDocument();
     });
 

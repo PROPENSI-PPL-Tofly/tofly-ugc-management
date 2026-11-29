@@ -69,7 +69,8 @@ describe("InvoiceMove", () => {
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("Invoice sudah di-acknowledge."));
-    expect(acknowledgeInvoice).toHaveBeenCalledWith(CONTRACT);
+    // No version on screen: the backend checks none (PBI-32, AC 11).
+    expect(acknowledgeInvoice).toHaveBeenCalledWith(CONTRACT, undefined);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 

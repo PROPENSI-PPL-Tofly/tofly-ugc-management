@@ -8,7 +8,7 @@
 // (13.4, PR #107) and the comment thread, so the backend serves one shape to both. The backend
 // answers only the signed-in creator's own invoices; the page never names a creator.
 
-import type { CreatorInvoice, InvoiceComment, PaymentProof } from "./creator-invoice";
+import { isInvoiceVersion, type CreatorInvoice, type InvoiceComment, type PaymentProof } from "./creator-invoice";
 import { INVOICE_STATUSES } from "./invoice";
 import { readActorName } from "./admin-actor";
 import {
@@ -50,6 +50,8 @@ export interface RawCreatorInvoice extends RawInvoiceDetail {
   paymentProof: RawPaymentProof | null;
   /** Oldest first. */
   comments: RawInvoiceComment[];
+  /** Sent by 32.2 (assumed until merged); read only through isInvoiceVersion. */
+  version?: unknown;
 }
 
 export interface RawCreatorInvoices {
@@ -172,6 +174,7 @@ function toCreatorInvoice(raw: RawCreatorInvoice): CreatorInvoice {
     comments: (raw.comments ?? []).map(toComment),
     rateChanges: readRateChanges(raw.rateChanges),
     adjustmentChanges: readAdjustmentChanges(raw.adjustmentChanges),
+    ...(isInvoiceVersion(raw.version) && { version: raw.version }),
   };
 }
 
