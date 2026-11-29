@@ -67,8 +67,8 @@ export function proposalWindowLabel(window: ProposalWindow): string {
 
 /**
  * AC 3: the contract a creator may propose under, the running one that today falls in. Nothing
- * for a contract that has ended, has not started or whose invoice is past running; the API
- * refuses those with 403 anyway.
+ * for a contract that has ended, was ended early (PBI-37), has not started or whose invoice is
+ * past running; the API judges it again anyway.
  */
 export function proposalContract(
   invoices: readonly CreatorInvoice[],
@@ -79,6 +79,7 @@ export function proposalContract(
     (invoice) =>
       invoice.status === "accruing" &&
       !invoice.notStarted &&
+      !invoice.endedEarly &&
       invoice.periodStart <= today &&
       today <= invoice.periodEnd,
   );

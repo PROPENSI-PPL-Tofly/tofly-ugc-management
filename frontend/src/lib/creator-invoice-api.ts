@@ -147,6 +147,7 @@ function toCreatorInvoice(raw: RawCreatorInvoice): CreatorInvoice {
     periodStart: raw.contract.startDate,
     periodEnd: raw.contract.endDate,
     notStarted: raw.contract.status === "upcoming",
+    ...(raw.contract.endedEarly === true && { endedEarly: true as const }),
     status: raw.invoiceStatus,
     // A fee or penalty waiting for a formula has charged nothing yet.
     fixedAmount: fixedRate.amount ?? 0,

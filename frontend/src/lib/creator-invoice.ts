@@ -57,6 +57,8 @@ export interface CreatorInvoice {
   periodEnd: string;
   /** True for a contract that has not started: nothing is billed yet. */
   notStarted: boolean;
+  /** Only on a contract ended early (PBI-37): periodEnd is then its last day. */
+  endedEarly?: true;
   status: InvoiceStatus;
   fixedAmount: number;
   extraAmount: number;
