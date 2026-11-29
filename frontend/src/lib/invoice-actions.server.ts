@@ -8,7 +8,7 @@
 // The draft is validated here as well as in the form: the server is the authority, and a client
 // that skipped the form must hear the same words as one that did not.
 
-import { backendDelete, backendPatch, backendPost } from "./backend.server";
+import { backendDelete, backendPatch, backendPost, backendPut } from "./backend.server";
 import { isUuid } from "./creator-detail";
 import { toFinalizeReport, type FinalizeReport } from "./finalize-report";
 import {
@@ -20,6 +20,7 @@ import {
   type AdjustmentDraft,
   type AdjustmentErrors,
 } from "./invoice-adjustment";
+import { lineCorrectionBody, type LineCorrectionDraft, type LineTarget } from "./line-correction";
 import { currentRole } from "./session.server";
 
 /** What an invoice move comes to: done, or why it was refused. */
@@ -156,6 +157,22 @@ export async function deleteInvoiceAdjustment(contractId: string, adjustmentId: 
   if (typeof path !== "string") return path;
 
   return move(() => backendDelete(path));
+}
+
+/**
+ * "Ubah Nominal" on one penalty or bonus line of a Final invoice (PBI-32, 32.3): its new amount,
+ * 0 to take it out of the total, and why. Sent to 32.1, which keeps the system amount beside it.
+ */
+export async function correctInvoiceLine(
+  contractId: string,
+  target: LineTarget,
+  draft: LineCorrectionDraft,
+): Promise<ActionOutcome> {
+  const blocked = await allowed(contractId);
+  if (blocked) return blocked;
+
+  const path = `/invoices/${contractId}/lines/penalty/${target.contentId}`;
+  return move(() => backendPut(path, lineCorrectionBody(draft)));
 }
 
 /**

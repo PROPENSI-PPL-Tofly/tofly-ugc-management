@@ -62,3 +62,6 @@ export function lineCorrectionBody(
 ): LineCorrectionBody {
   return { amount: Number(draft.amount.trim()), reason: draft.reason.trim() };
 }
+
+/** Which line a correction moves, as 32.1's routes name it: a penalty line by its content. */
+export type LineTarget = { component: "penalty"; contentId: string };
