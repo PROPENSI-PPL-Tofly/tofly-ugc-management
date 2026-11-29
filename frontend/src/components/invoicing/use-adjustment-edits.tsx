@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { deleteInvoiceAdjustment } from "@/lib/invoice-actions.server";
-import { adjustmentLabel, type AdjustmentLine } from "@/lib/invoice-adjustment";
+import { ACKNOWLEDGED_MEANWHILE, adjustmentLabel, type AdjustmentLine } from "@/lib/invoice-adjustment";
 import { AdjustmentForm } from "./adjustment-form";
 import type { AdjustmentControls } from "./adjustment-lines";
 
@@ -20,13 +20,16 @@ const FAILED = "Permintaan tidak dapat diproses. Coba lagi.";
  * through `onMutated`.
  *
  * Nothing is offered on an invoice that can no longer move (`editable`, AC 12): the host reads it
- * from the invoice's status, and the API refuses with 409 anyway.
+ * from the invoice's status, and the API refuses with 409 anyway. When that 409 comes because the
+ * creator acknowledged while the panel was open, the host is told through `onStale`, so it reads
+ * the invoice again and the moves go at once.
  */
 export function useAdjustmentEdits({
   contractId,
   editable,
   locked,
   onMutated,
+  onStale,
 }: Readonly<{
   contractId: string;
   /** Whether the invoice still takes adjustment moves: Running or Final, not acknowledged. */
@@ -35,13 +38,18 @@ export function useAdjustmentEdits({
   locked: boolean;
   /** A move was accepted, with what to tell the admin; the invoice reads again. */
   onMutated: (message: string) => void;
+  /** The creator acknowledged meanwhile, with what to tell the admin; the invoice reads again. */
+  onStale: (message: string) => void;
 }>): { controls: AdjustmentControls | undefined; dialog: ReactNode } {
   const [editing, setEditing] = useState<AdjustmentLine | null>(null);
   const [deleting, setDeleting] = useState<AdjustmentLine | null>(null);
+  // True while a DELETE is on its way: no move is offered, so a second press sends no second one.
+  const [removing, setRemoving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   async function remove(adjustment: AdjustmentLine) {
     setDeleting(null);
+    setRemoving(true);
     try {
       const outcome = await deleteInvoiceAdjustment(contractId, adjustment.id);
       if (outcome.ok) {
@@ -49,8 +57,11 @@ export function useAdjustmentEdits({
         return;
       }
       setNotice(outcome.message);
+      if (outcome.code === ACKNOWLEDGED_MEANWHILE) onStale(outcome.message);
     } catch {
       setNotice(FAILED);
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -67,9 +78,10 @@ export function useAdjustmentEdits({
           setEditing(null);
           onMutated(ADJUSTMENT_UPDATED);
         }}
+        onStale={onStale}
       />
     ) : null,
-    locked,
+    locked: locked || removing,
     notice,
     onEdit: (adjustment) => {
       setNotice(null);

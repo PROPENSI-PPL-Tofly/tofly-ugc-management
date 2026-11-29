@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CharLimit } from "@/components/ui/char-limit";
 import {
+  ACKNOWLEDGED_MEANWHILE,
   adjustmentAmount,
   adjustmentLabel,
   REASON_MAX_LENGTH,
@@ -28,6 +29,7 @@ export function AdjustmentForm({
   editing,
   onClose,
   onMutated,
+  onStale,
 }: Readonly<{
   contractId: string;
   /**
@@ -38,6 +40,11 @@ export function AdjustmentForm({
   onClose: () => void;
   /** The adjustment was accepted; the invoice reads again. */
   onMutated: () => void;
+  /**
+   * The creator acknowledged while the form was open (AC 12), with what the admin is told: the
+   * host reads the invoice again, so its moves go rather than staying until the table does.
+   */
+  onStale?: (message: string) => void;
 }>) {
   const [draft, setDraft] = useState<AdjustmentDraft>(
     editing ? { amount: String(editing.amount), reason: editing.reason } : { amount: "", reason: "" },
@@ -77,6 +84,7 @@ export function AdjustmentForm({
         setErrors(outcome.fieldErrors);
       } else {
         setRefusal(outcome.message);
+        if (outcome.code === ACKNOWLEDGED_MEANWHILE) onStale?.(outcome.message);
       }
     } catch {
       setRefusal("Permintaan tidak dapat diproses. Coba lagi.");

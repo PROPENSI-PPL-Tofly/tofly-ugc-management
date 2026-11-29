@@ -59,6 +59,8 @@ function AdjustableRincian({
     editable: canAdjust(rincian.row.invoiceStatus),
     locked: adjusting,
     onMutated: onMoved,
+    // Read again like any move, with the refusal as what the admin is told.
+    onStale: onMoved,
   });
 
   return (
@@ -223,6 +225,7 @@ export function useBreakdownPopups({
               contractId={row.contractId}
               onClose={() => setAdjusting(false)}
               onMutated={() => moved(ADJUSTED_MESSAGE)}
+              onStale={moved}
             />
           ) : null
         }

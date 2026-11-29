@@ -65,14 +65,14 @@ function moved(amount: number): string {
   return amount < 0 ? `−${formatRupiah(-amount)}` : `+${formatRupiah(amount)}`;
 }
 
-/** Each edit and delete as one line of the activity, in the prototype's words. */
+/** Each edit and delete as one line of the activity, in the prototype's words, with why (AC 8). */
 export function adjustmentChangeEvents(changes: readonly AdjustmentChange[] = []): ActivityEntry[] {
   return changes.map(({ id, oldAmount, newAmount, reason, actorName, createdAt }) => {
     const admin = actorName ?? "Admin";
     // A delete leaves no amount behind (readAdjustmentChanges pairs the two), so it says which.
     const text =
       newAmount === null
-        ? `Penyesuaian ${moved(oldAmount)} dihapus · ${admin}`
+        ? `Penyesuaian ${moved(oldAmount)} dihapus · ${admin}. Alasan: ${reason}`
         : `Penyesuaian diubah ${moved(oldAmount)} → ${moved(newAmount)} · ${admin}. Alasan: ${reason}`;
     return { kind: "event", id: `adjustment-${id}`, text, at: createdAt };
   });
