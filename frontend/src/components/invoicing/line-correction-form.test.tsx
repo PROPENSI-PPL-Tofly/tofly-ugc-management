@@ -167,4 +167,55 @@ describe("LineCorrectionForm", () => {
       "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
     ]);
   });
+
+  // 32.1 counts a reason in code points (Array.from). A browser's maxLength counts UTF-16 units
+  // and would stop 500 emoji at 250, so the field keeps its own limit, the way the backend counts.
+  describe("the Alasan limit, counted as 32.1 counts it", () => {
+    const reasonOf = (form: HTMLElement) =>
+      within(form).getByRole("textbox", { name: "Alasan" });
+
+    it("leaves the limit to the form rather than the browser's UTF-16 maxLength", () => {
+      const { form } = renderForm();
+
+      expect(reasonOf(form)).not.toHaveAttribute("maxlength");
+    });
+
+    it("keeps 500 emoji, says the field is full and saves them", () => {
+      const { form, props } = renderForm();
+      fireEvent.change(reasonOf(form), { target: { value: "😀".repeat(500) } });
+
+      expect(reasonOf(form)).toHaveValue("😀".repeat(500));
+      expect(within(form).getByText(/^500\/500/)).toBeInTheDocument();
+      expect(
+        within(form).getByText("Maksimal 500 karakter"),
+      ).toBeInTheDocument();
+      fireEvent.click(within(form).getByRole("button", { name: "Simpan" }));
+      expect(props.onSave).toHaveBeenCalledExactlyOnceWith({
+        amount: "150000",
+        reason: "😀".repeat(500),
+      });
+    });
+
+    it("cuts a paste past 500 characters at the 500th and saves what is kept", () => {
+      const { form, props } = renderForm();
+      fireEvent.change(reasonOf(form), { target: { value: "a".repeat(600) } });
+
+      expect(reasonOf(form)).toHaveValue("a".repeat(500));
+      expect(within(form).getByText(/^500\/500/)).toBeInTheDocument();
+      fireEvent.click(within(form).getByRole("button", { name: "Simpan" }));
+      expect(props.onSave).toHaveBeenCalledExactlyOnceWith({
+        amount: "150000",
+        reason: "a".repeat(500),
+      });
+    });
+
+    it("keeps only the emoji that fits when two are pasted at 499 characters", () => {
+      const { form } = renderForm();
+      fireEvent.change(reasonOf(form), {
+        target: { value: "a".repeat(499) + "😀😀" },
+      });
+
+      expect(reasonOf(form)).toHaveValue("a".repeat(499) + "😀");
+    });
+  });
 });
