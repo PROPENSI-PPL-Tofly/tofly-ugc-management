@@ -13,7 +13,12 @@ vi.mock("next/headers", () => ({
 
 vi.mock("./session.server", () => ({ currentRole: vi.fn() }));
 
-import { addInvoiceAdjustment, finalizeInvoice } from "./invoice-actions.server";
+import {
+  addInvoiceAdjustment,
+  deleteInvoiceAdjustment,
+  finalizeInvoice,
+  updateInvoiceAdjustment,
+} from "./invoice-actions.server";
 import { currentRole } from "./session.server";
 
 const CONTRACT = "11111111-1111-4111-8111-111111111111";
@@ -388,5 +393,106 @@ describe("finalizeInvoice", () => {
       ok: false,
       message: "Permintaan tidak dapat diproses. Coba lagi.",
     });
+  });
+});
+
+// PBI-32 (32.4): an admin fixes their own adjustment, or takes it out, until the creator
+// acknowledges. The contract is 32.2's PATCH/DELETE /invoices/:contractId/adjustments/:id,
+// assumed until 32.2 is merged.
+describe("updateInvoiceAdjustment and deleteInvoiceAdjustment", () => {
+  const ADJUSTMENT = "22222222-2222-4222-8222-222222222222";
+  const PATH = `http://localhost:3001/invoices/${CONTRACT}/adjustments/${ADJUSTMENT}`;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("BACKEND_URL", "http://localhost:3001");
+    sessionCookies.push({ name: "__session", value: "abc" });
+    asRole("admin");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(200, {}));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    sessionCookies.length = 0;
+  });
+
+  it("sends the new amount and reason of one adjustment, trimmed, as the add does", async () => {
+    await expect(
+      updateInvoiceAdjustment(CONTRACT, ADJUSTMENT, { amount: " -50000 ", reason: "  Salah hitung  " }),
+    ).resolves.toEqual({ ok: true });
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      PATH,
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ amount: -50000, reason: "Salah hitung" }),
+      }),
+    );
+  });
+
+  it("deletes one adjustment", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 204 }));
+
+    await expect(deleteInvoiceAdjustment(CONTRACT, ADJUSTMENT)).resolves.toEqual({ ok: true });
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(PATH, expect.objectContaining({ method: "DELETE" }));
+  });
+
+  // The same rules as adding one (AC 6): checked before anything is sent.
+  it.each([
+    [{ amount: "0", reason: "Koreksi" }, { amount: AMOUNT_INVALID }],
+    [{ amount: "125000", reason: "   " }, { reason: REASON_EMPTY }],
+  ])("checks the edit %j in the backend's words before anything is sent", async (draft, fieldErrors) => {
+    vi.mocked(globalThis.fetch).mockClear();
+
+    await expect(updateInvoiceAdjustment(CONTRACT, ADJUSTMENT, draft)).resolves.toEqual({
+      ok: false,
+      code: "INVALID",
+      message: "Data penyesuaian tidak valid",
+      fieldErrors,
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // OWASP A01:2025: neither id may climb out of its path into another route.
+  it.each([
+    ["the invoice", "../creators", ADJUSTMENT],
+    ["the adjustment", CONTRACT, "../../finalize"],
+  ])("refuses an id the API would never take for %s, without asking it", async (_which, contract, adjustment) => {
+    vi.mocked(globalThis.fetch).mockClear();
+
+    await expect(updateInvoiceAdjustment(contract, adjustment, DRAFT)).resolves.toMatchObject({ ok: false });
+    await expect(deleteInvoiceAdjustment(contract, adjustment)).resolves.toMatchObject({ ok: false });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("calls a missing adjustment by its name, so the admin reads the invoice again", async () => {
+    await expect(deleteInvoiceAdjustment(CONTRACT, "not-a-uuid")).resolves.toEqual({
+      ok: false,
+      code: "ADJUSTMENT_NOT_FOUND",
+      message: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
+    });
+  });
+
+  // OWASP A01:2025: these moves are an admin's own.
+  it("refuses anyone but an admin, without asking", async () => {
+    asRole("creator");
+    vi.mocked(globalThis.fetch).mockClear();
+
+    await expect(updateInvoiceAdjustment(CONTRACT, ADJUSTMENT, DRAFT)).resolves.toMatchObject({ code: "FORBIDDEN" });
+    await expect(deleteInvoiceAdjustment(CONTRACT, ADJUSTMENT)).resolves.toMatchObject({ code: "FORBIDDEN" });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // AC 12: once the creator acknowledged, the API answers 409.
+  it.each([
+    ["INVOICE_ALREADY_ACKNOWLEDGED", "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi."],
+    ["ADJUSTMENT_NOT_FOUND", "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru."],
+  ])("reads a %s refusal in the admin's words", async (code, message) => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(409, { code, message: "server words" }));
+
+    await expect(deleteInvoiceAdjustment(CONTRACT, ADJUSTMENT)).resolves.toEqual({ ok: false, code, message });
+    await expect(updateInvoiceAdjustment(CONTRACT, ADJUSTMENT, DRAFT)).resolves.toEqual({ ok: false, code, message });
   });
 });
