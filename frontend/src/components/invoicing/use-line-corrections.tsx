@@ -2,7 +2,18 @@
 
 import { useState, type ReactNode } from "react";
 import { formatRupiah } from "@/lib/format";
+import {
+  correctInvoiceLine,
+  revertInvoiceLine,
+} from "@/lib/invoice-actions.server";
 import type { BreakdownKind } from "@/lib/invoice-breakdown";
+import {
+  correctMove,
+  removeMove,
+  type LineMove,
+  type LineMoveReceiver,
+  type MovableLine,
+} from "@/lib/line-moves";
 import type { CorrectableLine, LineControls } from "./breakdown-popup";
 import { LineCorrectionForm } from "./line-correction-form";
 
@@ -12,6 +23,21 @@ interface OpenLine {
   line: CorrectableLine;
 }
 
+/** The commands' receiver: the server actions that send each move to 32.1. */
+const RECEIVER: LineMoveReceiver = {
+  correct: correctInvoiceLine,
+  revert: revertInvoiceLine,
+};
+
+/** A line as the commands name it: where it goes, what it is called and what Finalize froze. */
+function subject(line: CorrectableLine): MovableLine {
+  return {
+    target: line.movable.target,
+    name: line.name,
+    systemAmount: line.correction?.systemAmount ?? null,
+  };
+}
+
 /**
  * Ubah Nominal, Hapus dari Penalti / Bonus and Kembalikan ke Hitungan Sistem on the penalty and
  * bonus lines of a Final invoice (PBI-32, 32.3): which line's form is open, the move waiting on its
@@ -19,7 +45,9 @@ interface OpenLine {
  * invoice read again) is the host's, through `onMutated` and `onStale`.
  */
 export function useLineCorrections({
+  contractId,
   editable,
+  onMutated,
 }: Readonly<{
   contractId: string;
   /** Whether the lines still move: a Final invoice the creator has not acknowledged (AC 1, 12). */
@@ -32,6 +60,15 @@ export function useLineCorrections({
   onStale: (message: string) => void;
 }>): { controls: LineControls | undefined; dialog: ReactNode } {
   const [open, setOpen] = useState<OpenLine | null>(null);
+
+  // The invoker: any move runs the same way, whichever one it is.
+  async function run(move: LineMove) {
+    const outcome = await move.run();
+    if (outcome.ok) {
+      setOpen(null);
+      onMutated(move.done);
+    }
+  }
 
   if (!editable) return { controls: undefined, dialog: null };
 
@@ -51,8 +88,12 @@ export function useLineCorrections({
         refusal={null}
         errors={{}}
         onCancel={() => setOpen(null)}
-        onSave={() => {}}
-        onRemove={() => {}}
+        onSave={(draft) =>
+          void run(correctMove(RECEIVER, contractId, subject(open.line), draft))
+        }
+        onRemove={(reason) =>
+          void run(removeMove(RECEIVER, contractId, subject(open.line), reason))
+        }
       />
     ) : null,
     locked: false,
