@@ -6,6 +6,7 @@ import { CharLimit } from "@/components/ui/char-limit";
 import { InfoTip } from "@/components/ui/info-tip";
 import { REASON_MAX_LENGTH } from "@/lib/invoice-adjustment";
 import {
+  limitReason,
   validateLineCorrection,
   type LineCorrectionDraft,
   type LineCorrectionErrors,
@@ -121,11 +122,12 @@ export function LineCorrectionForm({
         <textarea
           id={`${id}-reason`}
           rows={2}
-          maxLength={REASON_MAX_LENGTH}
           aria-describedby={`${id}-count`}
           value={draft.reason}
+          // No maxLength: a browser counts it in UTF-16 units, which would stop 500 emoji at 250.
+          // Each typed or pasted value is kept within 500 code points instead, as 32.1 counts.
           onChange={(event) =>
-            setDraft({ ...draft, reason: event.target.value })
+            setDraft({ ...draft, reason: limitReason(event.target.value) })
           }
           className={FIELD}
         />
