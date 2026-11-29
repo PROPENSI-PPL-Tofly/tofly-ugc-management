@@ -58,8 +58,8 @@ export default async function AdminUsersPage({
 
   // One email confirmation for Tambah Admin and the rows, as the backend holds one per session.
   return (
-    <AdminConfirmationProvider>
-      <AppShell role="super_admin" title="Pengguna Admin" action={<AddAdminTrigger />}>
+    <AdminConfirmationProvider confirmedUntil={result?.confirmedUntil ?? null}>
+      <AppShell title="Pengguna Admin" action={<AddAdminTrigger />}>
         {invalid !== null ? (
           // Rendered as text: whatever was typed into the URL is shown back, never interpreted.
           <p

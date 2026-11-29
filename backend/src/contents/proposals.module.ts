@@ -1,6 +1,7 @@
 import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import { CreatorsController } from '../creators/creators.controller.js';
 import { MyContentsController } from '../me/my-contents.controller.js';
+import { MyProposalsController } from '../me/my-proposals.controller.js';
 import { SubmissionRevisionController } from '../submissions/submission-revision.controller.js';
 import { SubmissionsController } from '../submissions/submissions.controller.js';
 import { ContentsController } from './contents.controller.js';
@@ -32,6 +33,7 @@ export class ProposalsModule implements NestModule {
         ProposalReviewController,
         CreatorsController,
         MyContentsController,
+        MyProposalsController,
         SubmissionsController,
         SubmissionRevisionController,
       );

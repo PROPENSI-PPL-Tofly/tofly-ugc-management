@@ -1,6 +1,6 @@
 import type { content_status, social_platform } from '@prisma/client';
 import { jakartaDay, joinName } from '../creators/evergreen.js';
-import { taskActions, type TaskAction } from '../me/task-actions.js';
+import { taskRowActions, type TaskAction } from '../me/task-actions.js';
 import { firstLink } from './content-links.js';
 import { contentTags, type ContentTag } from './content-tags.js';
 import type { LinkPerformance } from '../performance/link-performance.js';
@@ -368,7 +368,7 @@ export function toContentDetail(
         ),
     waitingOn: waitingOnFor(row.status),
     latestSubmissionId: latest?.id ?? null,
-    creatorActions: closed ? [] : taskActions(row.status, deadlineDay, today),
+    creatorActions: closed ? [] : taskRowActions(row.status, deadlineDay, today),
     links: row.content_links.map((link) => ({
       platform: link.platform,
       url: link.url,

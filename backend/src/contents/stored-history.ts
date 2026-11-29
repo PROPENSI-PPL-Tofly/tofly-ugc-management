@@ -39,7 +39,14 @@ const STEP_FOR: Record<
   string,
   { type: DetailEventType; payload: (data: Data) => ContentEvent['payload'] }
 > = {
-  Scheduled: { type: 'scheduled', payload: () => undefined },
+  Scheduled: {
+    type: 'scheduled',
+    // Only a creator's proposal carries a note (PBI-14); an admin's content carries nothing.
+    payload: (data) => {
+      const note = data.text('note');
+      return note === undefined ? undefined : { note };
+    },
+  },
   'Proposal Approved': { type: 'proposal_approved', payload: () => undefined },
   'Auto Scheduled': { type: 'auto_scheduled', payload: () => undefined },
   'Draft Approved': { type: 'draft_approved', payload: () => undefined },

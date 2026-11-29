@@ -5,6 +5,8 @@
 export interface AdminNotifier {
   /** AC 5: a creator handed in a draft (or a new one), so it waits for review. */
   draftSubmitted(input: { contentId: string; submissionId: string }): Promise<void>;
+  /** AC 5: a creator proposed a content (PBI-14), so it waits for a decision before H-1. */
+  proposalSubmitted(input: { contentId: string }): Promise<void>;
   /** AC 5: a creator acknowledged the invoice, so the payment proof can be uploaded. */
   invoiceAcknowledged(input: { contractId: string }): Promise<void>;
 }
@@ -17,5 +19,6 @@ const nothing = (): Promise<void> => Promise.resolve();
 /** For a service built without the email adapter, as unit tests of its own rules do. */
 export const noAdminEmail: AdminNotifier = {
   draftSubmitted: nothing,
+  proposalSubmitted: nothing,
   invoiceAcknowledged: nothing,
 };

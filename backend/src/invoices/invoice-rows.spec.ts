@@ -69,6 +69,7 @@ function contractRow(
     end_date: day(60),
     content_quota: 11,
     fixed_rate: new Prisma.Decimal('5500000'),
+    original_end_date: null,
     ...overrides,
   };
 }
@@ -301,6 +302,17 @@ describe('toInvoiceItem', () => {
       amount: 30_000,
     });
     expect(item.components.performanceBonus.status).toBe('waiting_for_data');
+  });
+
+  // PBI-37: the creator's form asks this, since an early end only moves the end date.
+  it('says a contract was ended early, and nothing of the kind otherwise', () => {
+    const ended = contractRow({ end_date: day(5), original_end_date: day(60) });
+
+    const early = toInvoiceItem(creatorRow({ contracts: [ended] }), ended, [], FORMULA, TODAY);
+    const agreed = toInvoiceItem(creatorRow(), contractRow(), [], FORMULA, TODAY);
+
+    expect(early.contract.endedEarly).toBe(true);
+    expect(agreed.contract).not.toHaveProperty('endedEarly');
   });
 
   it('marks a contract that has not started as upcoming, with no fixed rate earned yet', () => {
@@ -572,6 +584,7 @@ describe('the columns an invoice is read from', () => {
           id: true,
           start_date: true,
           end_date: true,
+          original_end_date: true,
           content_quota: true,
           fixed_rate: true,
         },

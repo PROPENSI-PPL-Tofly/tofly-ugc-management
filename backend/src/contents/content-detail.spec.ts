@@ -708,6 +708,22 @@ describe('toContentDetail', () => {
     expect(dayBefore.creatorActions).toEqual(['submit_video']);
   });
 
+  // PBI-14 AC 5: the panel offers what the Task Saya row offers for the creator's own proposal.
+  it('offers withdrawing a pending proposal, and no hand-in', () => {
+    const detail = toContentDetail(row({ status: 'pending' }), on('2026-09-20'));
+
+    expect(detail.creatorActions).toEqual(['cancel_proposal']);
+  });
+
+  it('offers no withdrawal of a proposal an early end closed', () => {
+    const detail = toContentDetail(
+      row({ status: 'pending', closed_at: new Date('2026-09-19T03:00:00.000Z') }),
+      on('2026-09-20'),
+    );
+
+    expect(detail.creatorActions).toEqual([]);
+  });
+
   it('offers the creator hand-in buttons a finished content no longer has', () => {
     const detail = toContentDetail(
       row({
