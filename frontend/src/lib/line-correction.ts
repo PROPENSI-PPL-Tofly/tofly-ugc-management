@@ -3,6 +3,7 @@
 // and the server action read the same rules, tested without a DOM.
 
 import { MAX_ADJUSTMENT, REASON_MAX_LENGTH } from "./invoice-adjustment";
+import type { BonusPlatform } from "./invoice-breakdown";
 
 export const AMOUNT_REQUIRED = "Nominal wajib diisi";
 export const AMOUNT_INVALID = "Nominal harus angka bulat, 0 atau lebih";
@@ -63,5 +64,10 @@ export function lineCorrectionBody(
   return { amount: Number(draft.amount.trim()), reason: draft.reason.trim() };
 }
 
-/** Which line a correction moves, as 32.1's routes name it: a penalty line by its content. */
-export type LineTarget = { component: "penalty"; contentId: string };
+/**
+ * Which line a correction moves, as 32.1's routes name it: a penalty line by its content, a bonus
+ * line by its content and platform.
+ */
+export type LineTarget =
+  | { component: "penalty"; contentId: string }
+  | { component: "bonus"; contentId: string; platform: BonusPlatform };

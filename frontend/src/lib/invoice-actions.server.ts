@@ -171,8 +171,11 @@ export async function correctInvoiceLine(
   const blocked = await allowed(contractId);
   if (blocked) return blocked;
 
-  const path = `/invoices/${contractId}/lines/penalty/${target.contentId}`;
-  return move(() => backendPut(path, lineCorrectionBody(draft)));
+  const line =
+    target.component === "penalty"
+      ? `penalty/${target.contentId}`
+      : `performance-bonus/${target.contentId}/${target.platform}`;
+  return move(() => backendPut(`/invoices/${contractId}/lines/${line}`, lineCorrectionBody(draft)));
 }
 
 /**
