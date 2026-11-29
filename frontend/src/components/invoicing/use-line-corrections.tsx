@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatRupiah } from "@/lib/format";
 import {
   correctInvoiceLine,
@@ -10,7 +11,9 @@ import type { BreakdownKind } from "@/lib/invoice-breakdown";
 import {
   correctMove,
   removeMove,
+  revertMove,
   type LineMove,
+  type LineMoveConfirm,
   type LineMoveReceiver,
   type MovableLine,
 } from "@/lib/line-moves";
@@ -60,6 +63,11 @@ export function useLineCorrections({
   onStale: (message: string) => void;
 }>): { controls: LineControls | undefined; dialog: ReactNode } {
   const [open, setOpen] = useState<OpenLine | null>(null);
+  // A move held while its ConfirmDialog asks; nothing is sent until the admin confirms.
+  const [asking, setAsking] = useState<{
+    move: LineMove;
+    confirm: LineMoveConfirm;
+  } | null>(null);
 
   // The invoker: any move runs the same way, whichever one it is.
   async function run(move: LineMove) {
@@ -68,6 +76,12 @@ export function useLineCorrections({
       setOpen(null);
       onMutated(move.done);
     }
+  }
+
+  // Every move comes in here: one that asks first waits for its confirmation, the others run.
+  function invoke(move: LineMove) {
+    if (move.confirm) setAsking({ move, confirm: move.confirm });
+    else void run(move);
   }
 
   if (!editable) return { controls: undefined, dialog: null };
@@ -89,18 +103,40 @@ export function useLineCorrections({
         errors={{}}
         onCancel={() => setOpen(null)}
         onSave={(draft) =>
-          void run(correctMove(RECEIVER, contractId, subject(open.line), draft))
+          invoke(correctMove(RECEIVER, contractId, subject(open.line), draft))
         }
         onRemove={(reason) =>
-          void run(removeMove(RECEIVER, contractId, subject(open.line), reason))
+          invoke(removeMove(RECEIVER, contractId, subject(open.line), reason))
         }
       />
     ) : null,
     locked: false,
     notice: null,
     onEdit: (kind, line) => setOpen({ kind, line }),
-    onRevert: () => {},
+    onRevert: (_kind, line) =>
+      invoke(
+        revertMove(RECEIVER, contractId, {
+          ...subject(line),
+          systemAmount: line.correction.systemAmount,
+        }),
+      ),
   };
 
-  return { controls, dialog: null };
+  const dialog = asking ? (
+    <ConfirmDialog
+      title={asking.confirm.title}
+      message={asking.confirm.message}
+      confirmLabel={asking.confirm.confirmLabel}
+      cancelLabel="Batal"
+      // Going back to what the system counted throws nothing away: the brand colour, not red.
+      confirmVariant="accent"
+      onConfirm={() => {
+        setAsking(null);
+        void run(asking.move);
+      }}
+      onCancel={() => setAsking(null)}
+    />
+  ) : null;
+
+  return { controls, dialog };
 }
