@@ -584,6 +584,7 @@ describe('the columns an invoice is read from', () => {
           id: true,
           start_date: true,
           end_date: true,
+          original_end_date: true,
           content_quota: true,
           fixed_rate: true,
         },

@@ -114,6 +114,8 @@ export class MyProposalsService implements ProposalKeeper {
           creator_id: creatorId,
           start_date: { lte: today },
           end_date: { gte: today },
+          // Ended early (PBI-37): it runs until its last day but takes no new work.
+          original_end_date: null,
         },
         select: { id: true, start_date: true, end_date: true },
         orderBy: { start_date: 'desc' },
