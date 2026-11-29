@@ -17,6 +17,7 @@ import {
   type RawInvoiceComponent,
   type RawInvoiceDetail,
 } from "./invoice-api";
+import { readAdjustmentChanges } from "./adjustment-change";
 import { readRateChanges } from "./rate-change";
 import { isSameSitePath } from "./safe-href";
 
@@ -170,6 +171,7 @@ function toCreatorInvoice(raw: RawCreatorInvoice): CreatorInvoice {
     proof: toProof(raw.paymentProof),
     comments: (raw.comments ?? []).map(toComment),
     rateChanges: readRateChanges(raw.rateChanges),
+    adjustmentChanges: readAdjustmentChanges(raw.adjustmentChanges),
   };
 }
 

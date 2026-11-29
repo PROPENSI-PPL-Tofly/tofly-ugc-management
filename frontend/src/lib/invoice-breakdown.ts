@@ -7,6 +7,7 @@
 
 import { formatDate, formatDeduction, formatJakartaDay, formatRupiah, formatTimestamp } from "./format";
 import { DATA_STATE_LABELS, type DataState } from "./link-performance";
+import type { AdjustmentChange } from "./adjustment-change";
 import type { RateChange } from "./rate-change";
 
 /** The columns that open a popup, in the table's order. */
@@ -110,6 +111,8 @@ export interface InvoiceBreakdown {
   creatorName: string;
   /** Every change of the fixed rate while the invoice ran (PBI-16). */
   rateChanges?: RateChange[];
+  /** Every edit and delete of an adjustment (PBI-32, 32.4). */
+  adjustmentChanges?: AdjustmentChange[];
   fixed: {
     period: FixedPeriod;
     total: number;

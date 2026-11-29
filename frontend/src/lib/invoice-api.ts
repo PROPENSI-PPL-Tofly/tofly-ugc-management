@@ -25,6 +25,7 @@ import { periodRange } from "./deadline-period";
 import { DATA_STATE_LABELS, type DataState } from "./link-performance";
 import { readActorName } from "./admin-actor";
 import type { AdjustmentLine } from "./invoice-adjustment";
+import { readAdjustmentChanges } from "./adjustment-change";
 import { readRateChanges } from "./rate-change";
 import { paymentOf, type RawInvoicePayment } from "./invoice-payment-api";
 
@@ -124,6 +125,8 @@ export interface RawInvoiceDetail extends RawInvoiceRow {
   formula: RawRateFormula | null;
   /** Sent by 16.1; read only through readRateChanges. */
   rateChanges?: unknown;
+  /** Sent by 32.2 (assumed until merged); read only through readAdjustmentChanges. */
+  adjustmentChanges?: unknown;
 }
 
 /** The page's state as the query GET /invoices reads: the filters that are applied, the page and its size. */
@@ -292,6 +295,7 @@ export function toInvoiceBreakdown(raw: RawInvoiceDetail): InvoiceBreakdown {
     ...(finalizedTotal !== undefined && { finalizedTotal }),
     creatorName: raw.creatorName,
     rateChanges: readRateChanges(raw.rateChanges),
+    adjustmentChanges: readAdjustmentChanges(raw.adjustmentChanges),
     fixed: {
       period: {
         number: raw.periodNumber,

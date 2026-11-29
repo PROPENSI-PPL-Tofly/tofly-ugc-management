@@ -7,6 +7,7 @@
 // older than finalizedTotal adds them up; everything else shows what the admin froze as it came.
 
 import { ADMIN_LABEL } from "./admin-actor";
+import { adjustmentChangeEvents, type AdjustmentChange } from "./adjustment-change";
 import type { AdjustmentLine } from "./invoice-adjustment";
 import { INVOICE_STATUS_LABELS, type InvoiceStatus } from "./invoice";
 import type { InvoiceBreakdown } from "./invoice-breakdown";
@@ -77,6 +78,8 @@ export interface CreatorInvoice {
   comments: InvoiceComment[];
   /** Every change of the fixed rate while the invoice ran (PBI-16). */
   rateChanges?: RateChange[];
+  /** Every edit and delete of an adjustment (PBI-32, 32.4). */
+  adjustmentChanges?: AdjustmentChange[];
 }
 
 /** A failed read of the creator's invoices, with the HTTP status that says why. */
@@ -321,7 +324,13 @@ export function invoiceActivity(
   }));
 
   // A stable sort keeps this order among entries of the same moment: every step ahead of a comment.
-  return [...events, ...adjustments, ...rateChangeEvents(invoice.rateChanges), ...comments].sort(
+  return [
+    ...events,
+    ...adjustments,
+    ...rateChangeEvents(invoice.rateChanges),
+    ...adjustmentChangeEvents(invoice.adjustmentChanges),
+    ...comments,
+  ].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   );
 }
