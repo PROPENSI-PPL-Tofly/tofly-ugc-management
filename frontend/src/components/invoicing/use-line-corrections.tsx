@@ -55,6 +55,7 @@ function subject(line: CorrectableLine): MovableLine {
 export function useLineCorrections({
   contractId,
   editable,
+  locked,
   onMutated,
   onStale,
 }: Readonly<{
@@ -79,6 +80,15 @@ export function useLineCorrections({
   // Why the last move did not go through: per field for a 422, else for the move as a whole.
   const [errors, setErrors] = useState<LineCorrectionErrors>({});
   const [refusal, setRefusal] = useState<string | null>(null);
+
+  // Another form opening in the panel closes this one, so only one is ever open. Adjusted while
+  // rendering, as React advises for state that follows a prop, rather than in an effect: React
+  // renders again before painting, so the two forms are never on screen together.
+  const [wasLocked, setWasLocked] = useState(locked);
+  if (locked !== wasLocked) {
+    setWasLocked(locked);
+    if (locked) setOpen(null);
+  }
 
   // The invoker: any move runs the same way, whichever one it is.
   async function run(move: LineMove) {
@@ -139,7 +149,7 @@ export function useLineCorrections({
         }
       />
     ) : null,
-    locked: busy,
+    locked: locked || busy,
     // With no form open (a revert), the refusal is said above the lines.
     notice: open ? null : refusal,
     onEdit: (kind, line) => {
