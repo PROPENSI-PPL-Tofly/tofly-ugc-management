@@ -2,12 +2,13 @@
 // bonus line on a Final invoice must say. Pure module — no React, no fetch — so the inline form
 // and the server action read the same rules, tested without a DOM.
 
-import { MAX_ADJUSTMENT } from "./invoice-adjustment";
+import { MAX_ADJUSTMENT, REASON_MAX_LENGTH } from "./invoice-adjustment";
 
 export const AMOUNT_REQUIRED = "Nominal wajib diisi";
 export const AMOUNT_INVALID = "Nominal harus angka bulat, 0 atau lebih";
 export const AMOUNT_TOO_LARGE = "Nominal maksimal Rp10.000.000";
 export const REASON_REQUIRED = "Alasan wajib diisi";
+export const REASON_TOO_LONG = "Alasan maksimal 500 karakter";
 
 /**
  * A whole number of rupiah, 0 or more, in plain ASCII digits with no leading zero. Matched as
@@ -38,7 +39,10 @@ export function validateLineCorrection(
   // Safe as a plain comparison: past 2^53 Number() rounds and past ~1e308 it is Infinity, but
   // either stays far above the limit, so a huge amount never rounds down into one that passes.
   else if (Number(amount) > MAX_ADJUSTMENT) errors.amount = AMOUNT_TOO_LARGE;
-  // Trimmed first, as checkLineCorrection does: spaces alone are no reason.
-  if (draft.reason.trim() === "") errors.reason = REASON_REQUIRED;
+  // Trimmed first, as checkLineCorrection does: spaces alone are no reason. Counted in Unicode
+  // code points with Array.from, as it counts, not in the UTF-16 units .length gives.
+  const reason = Array.from(draft.reason.trim());
+  if (reason.length === 0) errors.reason = REASON_REQUIRED;
+  else if (reason.length > REASON_MAX_LENGTH) errors.reason = REASON_TOO_LONG;
   return errors;
 }
