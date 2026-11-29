@@ -3,7 +3,15 @@
 // and the server action read the same rules, tested without a DOM.
 
 export const AMOUNT_REQUIRED = "Nominal wajib diisi";
+export const AMOUNT_INVALID = "Nominal harus angka bulat, 0 atau lebih";
 export const REASON_REQUIRED = "Alasan wajib diisi";
+
+/**
+ * A whole number of rupiah, 0 or more, in plain ASCII digits with no leading zero. Matched as
+ * text rather than read by Number(), which would take "1e5" as 100000, "0x10" as 16 and the
+ * Indonesian "50.000" as 50.
+ */
+const WHOLE_RUPIAH = /^(0|[1-9]\d*)$/;
 
 export interface LineCorrectionDraft {
   /** What was typed, before anything reads it as a number. */
@@ -21,7 +29,9 @@ export function validateLineCorrection(
   draft: LineCorrectionDraft,
 ): LineCorrectionErrors {
   const errors: LineCorrectionErrors = {};
-  if (draft.amount === "") errors.amount = AMOUNT_REQUIRED;
+  const amount = draft.amount.trim();
+  if (amount === "") errors.amount = AMOUNT_REQUIRED;
+  else if (!WHOLE_RUPIAH.test(amount)) errors.amount = AMOUNT_INVALID;
   // Trimmed first, as checkLineCorrection does: spaces alone are no reason.
   if (draft.reason.trim() === "") errors.reason = REASON_REQUIRED;
   return errors;
