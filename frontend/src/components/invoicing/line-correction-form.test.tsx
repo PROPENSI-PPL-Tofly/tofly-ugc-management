@@ -92,4 +92,42 @@ describe("LineCorrectionForm", () => {
     });
     expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  // Hapus dari Penalti / Bonus saves 0 at once (prototype); 32.1 still wants a reason for it.
+  it("takes the line out with its reason on Hapus dari Penalti, whatever the amount field holds", () => {
+    const { form, props } = renderForm();
+    fireEvent.change(
+      within(form).getByRole("textbox", { name: "Nominal Baru (Rp)" }),
+      {
+        target: { value: "abc" },
+      },
+    );
+    fireEvent.click(
+      within(form).getByRole("button", { name: "Hapus dari Penalti" }),
+    );
+    expect(within(form).getByText("Alasan wajib diisi")).toBeInTheDocument();
+    expect(
+      within(form).queryByText("Nominal harus angka bulat, 0 atau lebih"),
+    ).not.toBeInTheDocument();
+    expect(props.onRemove).not.toHaveBeenCalled();
+
+    fireEvent.change(within(form).getByRole("textbox", { name: "Alasan" }), {
+      target: { value: "Konten dibatalkan brand" },
+    });
+    fireEvent.click(
+      within(form).getByRole("button", { name: "Hapus dari Penalti" }),
+    );
+    expect(props.onRemove).toHaveBeenCalledExactlyOnceWith(
+      "Konten dibatalkan brand",
+    );
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+
+  it("names the button after a bonus line's part", () => {
+    const { form } = renderForm({ part: "bonus" });
+
+    expect(
+      within(form).getByRole("button", { name: "Hapus dari Bonus" }),
+    ).toBeInTheDocument();
+  });
 });
