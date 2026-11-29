@@ -15,6 +15,7 @@ vi.mock("./session.server", () => ({ currentRole: vi.fn() }));
 
 import {
   addInvoiceAdjustment,
+  correctInvoiceLine,
   deleteInvoiceAdjustment,
   finalizeInvoice,
   updateInvoiceAdjustment,
@@ -525,5 +526,40 @@ describe("updateInvoiceAdjustment and deleteInvoiceAdjustment", () => {
 
     await expect(deleteInvoiceAdjustment(CONTRACT, ADJUSTMENT)).resolves.toEqual({ ok: false, code, message });
     await expect(updateInvoiceAdjustment(CONTRACT, ADJUSTMENT, DRAFT)).resolves.toEqual({ ok: false, code, message });
+  });
+});
+
+// PBI-32 (32.3): "Ubah Nominal" on one penalty or bonus line of a Final invoice, through 32.1's
+// PUT and DELETE /invoices/:contractId/lines/…. The backend is stubbed at fetch.
+describe("correctInvoiceLine", () => {
+  const CONTENT = "33333333-3333-4333-8333-333333333333";
+  const PENALTY = { component: "penalty", contentId: CONTENT } as const;
+  const CORRECTION = { amount: "0", reason: "Konten sudah dikirim tepat waktu" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("BACKEND_URL", "http://localhost:3001");
+    sessionCookies.push({ name: "__session", value: "abc" });
+    asRole("admin");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(200, {}));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    sessionCookies.length = 0;
+  });
+
+  it("puts a penalty line's new amount and reason to its path, with the browser's session", async () => {
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toEqual({ ok: true });
+
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledWith(
+      `http://localhost:3001/invoices/${CONTRACT}/lines/penalty/${CONTENT}`,
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ amount: 0, reason: "Konten sudah dikirim tepat waktu" }),
+        headers: expect.objectContaining({ cookie: "__session=abc" }),
+      }),
+    );
   });
 });
