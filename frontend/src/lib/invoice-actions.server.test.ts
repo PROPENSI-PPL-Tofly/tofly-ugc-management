@@ -648,4 +648,44 @@ describe("correctInvoiceLine and revertInvoiceLine", () => {
     await expect(revertInvoiceLine(CONTRACT, PENALTY)).resolves.toMatchObject({ code: "FORBIDDEN" });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
+
+  // OWASP A10:2025: each way 32.1 can say no reaches the admin as something the form can show.
+  it("hands back 32.1's field errors from a 422, so each sits under its own field", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      reply(422, { message: "Data koreksi tidak valid", errors: { amount: "Nominal maksimal Rp10.000.000" } }),
+    );
+
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toEqual({
+      ok: false,
+      code: "INVALID",
+      message: "Data koreksi tidak valid",
+      fieldErrors: { amount: "Nominal maksimal Rp10.000.000" },
+    });
+  });
+
+  it.each([
+    [
+      "INVOICE_ALREADY_ACKNOWLEDGED",
+      "Invoice sudah di-acknowledge",
+      "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+    ],
+    ["INVOICE_LINE_NOT_CORRECTED", "Nominal ini belum diubah Admin", "Nominal ini belum diubah Admin"],
+  ])("reads a 409 %s by its code, in the admin's words or else the backend's", async (code, said, message) => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(409, { code, message: said }));
+
+    await expect(revertInvoiceLine(CONTRACT, PENALTY)).resolves.toEqual({ ok: false, code, message });
+  });
+
+  it("says nothing of a server failure or an unreadable answer but to try again", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(
+      async () => new Response("<html>stack trace</html>", { status: 500 }),
+    );
+
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toEqual({
+      ok: false,
+      code: "HTTP_500",
+      message: "Permintaan tidak dapat diproses. Coba lagi.",
+    });
+    await expect(revertInvoiceLine(CONTRACT, PENALTY)).resolves.toMatchObject({ code: "HTTP_500" });
+  });
 });
