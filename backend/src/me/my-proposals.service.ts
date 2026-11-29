@@ -182,7 +182,8 @@ export class MyProposalsService implements ProposalKeeper {
           actor_name: joinName(creator),
           actor_role: 'creator',
           occurred_at: now,
-          event_data: {},
+          // The admin reads the notes where a draft's are read: on the step they came with.
+          event_data: input.notes === null ? {} : { note: input.notes },
         },
       });
 
