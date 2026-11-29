@@ -2,6 +2,7 @@ import {
   AMOUNT_INVALID,
   AMOUNT_REQUIRED,
   AMOUNT_TOO_LARGE,
+  canCorrectLines,
   lineCorrectionBody,
   REASON_TOO_LONG,
   REASON_REQUIRED,
@@ -153,5 +154,22 @@ describe("lineCorrectionBody", () => {
       amount: 0,
       reason: "Hapus",
     });
+  });
+});
+
+// 32.1's assertCanCorrectLines: open on a Final invoice only (AC 1, 5, 12).
+describe("canCorrectLines", () => {
+  it("lets the lines of a Final invoice move", () => {
+    expect(canCorrectLines("finalized")).toBe(true);
+  });
+
+  it.each([
+    "accruing",
+    "creator_acked",
+    "payment_uploaded",
+    "paid",
+    "cancelled",
+  ] as const)("keeps the lines of a %s invoice where they are", (status) => {
+    expect(canCorrectLines(status)).toBe(false);
   });
 });
