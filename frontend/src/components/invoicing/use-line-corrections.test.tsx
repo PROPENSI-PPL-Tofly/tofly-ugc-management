@@ -204,4 +204,49 @@ describe("useLineCorrections", () => {
     );
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
+
+  // The one move that asks first: held as a command until the admin confirms (AC 4).
+  it("asks before Kembalikan ke Hitungan Sistem and sends nothing on Batal", () => {
+    render(<Host breakdown={CORRECTED} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Kembalikan ke Hitungan Sistem" }),
+    );
+    const dialog = screen.getByRole("alertdialog", {
+      name: "Kembalikan ke hitungan sistem?",
+    });
+    expect(dialog).toHaveTextContent('"Review Serum" kembali ke Rp150.000.');
+    fireEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(actions.revertInvoiceLine).not.toHaveBeenCalled();
+  });
+
+  it("reverts through revertInvoiceLine once confirmed, toasting Nominal dikembalikan ke hitungan sistem.", async () => {
+    const onMutated = vi.fn();
+    render(<Host breakdown={CORRECTED} onMutated={onMutated} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Kembalikan ke Hitungan Sistem" }),
+    );
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Kembalikan",
+      }),
+    );
+
+    await vi.waitFor(() =>
+      expect(onMutated).toHaveBeenCalledExactlyOnceWith(
+        "Nominal dikembalikan ke hitungan sistem.",
+      ),
+    );
+    expect(actions.revertInvoiceLine).toHaveBeenCalledExactlyOnceWith(
+      CONTRACT,
+      {
+        component: "penalty",
+        contentId: CONTENT,
+      },
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
 });
