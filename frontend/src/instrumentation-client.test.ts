@@ -36,13 +36,12 @@ describe("instrumentation-client", () => {
       expect.objectContaining({
         dsn: DSN,
         tracesSampleRate: 1.0,
-        integrations: ["replay", "feedback"],
+        integrations: ["replay"],
         replaysSessionSampleRate: 0.1,
         replaysOnErrorSampleRate: 1.0,
       }),
     );
     expect(replayIntegration).toHaveBeenCalledOnce();
-    expect(feedbackIntegration).toHaveBeenCalledOnce();
     expect(client.onRouterTransitionStart).toBe(captureRouterTransitionStart);
   });
 
@@ -51,6 +50,12 @@ describe("instrumentation-client", () => {
     await loadClient();
 
     expect(init).toHaveBeenCalledWith(expect.objectContaining({ tunnel: true }));
+  });
+
+  it("adds no feedback button to the pages: no PBI asks for one", async () => {
+    await loadClient();
+
+    expect(feedbackIntegration).not.toHaveBeenCalled();
   });
 
   it("samples traces at 10% in production", async () => {
