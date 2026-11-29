@@ -478,4 +478,46 @@ describe("BreakdownLines, the moves on a line", () => {
       screen.queryByRole("button", { name: "Ubah Nominal" }),
     ).not.toBeInTheDocument();
   });
+
+  it("draws the form under the line being corrected, with no move offered beside it", () => {
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+        controls={controls({ editing: { kind: "penalty", key: "c-3" }, editor: <p>the form</p> })}
+      />,
+    );
+
+    expect(within(screen.getByRole("listitem")).getByText("the form")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ubah Nominal" })).not.toBeInTheDocument();
+  });
+
+  // A content can have a penalty line and a bonus line under the same key.
+  it("keeps the form to the part it was opened in", () => {
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+        controls={controls({ editing: { kind: "bonus", key: "c-3" }, editor: <p>the form</p> })}
+      />,
+    );
+
+    expect(screen.queryByText("the form")).not.toBeInTheDocument();
+  });
+
+  it("offers no move while locked, and says why the last one did not go through", () => {
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+        controls={controls({ locked: true, notice: "Baris invoice tidak ditemukan." })}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Ubah Nominal" })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Baris invoice tidak ditemukan.");
+  });
 });
