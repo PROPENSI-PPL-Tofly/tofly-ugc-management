@@ -1,5 +1,6 @@
 "use client";
 
+import { useId, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Modal } from "@/components/ui/modal";
@@ -8,6 +9,7 @@ import {
   BREAKDOWN_TITLES,
   breakdownPopup,
   type BreakdownKind,
+  type BreakdownPopupLine,
   type BreakdownTone,
   type InvoiceBreakdown,
 } from "@/lib/invoice-breakdown";
@@ -28,12 +30,34 @@ const ROW = "flex items-start justify-between gap-4 py-2 text-[12.5px]";
 const NAME =
   "cursor-pointer border-none bg-transparent p-0 text-left font-bold text-ink wrap-anywhere transition-colors hover:text-accent-deep focus-visible:text-accent-deep";
 
+/**
+ * What an admin may do to the penalty and bonus lines of a Final invoice (PBI-32, 32.3), as
+ * AdjustmentControls does for the adjustments: the host (useLineCorrections) owns the state and
+ * the requests; the list shows the moves and where the form goes. A content can have a penalty
+ * line and a bonus line, so a line is told by its part as well as its key.
+ */
+export interface LineControls {
+  /** The line whose form is open in its place; null while none is. */
+  editing: { kind: BreakdownKind; key: string } | null;
+  /** The form drawn under the line being corrected. */
+  editor: ReactNode;
+  /** True while another form is open in the panel or a move is on its way: no move is offered. */
+  locked: boolean;
+  /** Why the last move did not go through; null when nothing needs saying. */
+  notice: string | null;
+  onEdit: (kind: BreakdownKind, line: BreakdownPopupLine) => void;
+  onRevert: (kind: BreakdownKind, line: BreakdownPopupLine) => void;
+}
+
+const MOVE = "px-2 py-0.5 text-xs";
+
 /** The lines of a breakdown that has arrived, with their total and any note under them. */
 export function BreakdownLines({
   kind,
   breakdown,
   onOpenContent,
   audience = "admin",
+  controls,
 }: Readonly<{
   kind: BreakdownKind;
   breakdown: InvoiceBreakdown;
@@ -43,8 +67,12 @@ export function BreakdownLines({
    * "Disesuaikan Admin" (PBI-32, AC 10); the admin's own wording is 32.3's.
    */
   audience?: "admin" | "creator";
+  /** Ubah Nominal and Kembalikan ke Hitungan Sistem (32.3); none on the creator's page or a popup. */
+  controls?: LineControls;
 }>) {
   const view = breakdownPopup(kind, breakdown);
+  // Prefixes each name's id, so the moves of two lists on one page never point at one.
+  const idPrefix = useId();
 
   return (
     <>
@@ -70,14 +98,18 @@ export function BreakdownLines({
           <ul className="divide-y divide-dashed divide-rule">
             {view.lines.map((line) => {
               const { contentId } = line;
+              const nameId = `${idPrefix}-${line.key}`;
 
               return (
                 <li key={line.key} className={ROW}>
                   <div className="min-w-0">
                     {contentId === null ? (
-                      <strong className="wrap-anywhere">{line.name}</strong>
+                      <strong id={nameId} className="wrap-anywhere">
+                        {line.name}
+                      </strong>
                     ) : (
                       <button
+                        id={nameId}
                         type="button"
                         title="Buka detail konten"
                         className={NAME}
@@ -106,6 +138,28 @@ export function BreakdownLines({
                             </>
                           }
                         />
+                      </span>
+                    ) : null}
+                    {controls && line.movable ? (
+                      <span className="mt-1 flex flex-wrap gap-1">
+                        <Button
+                          variant="ghost"
+                          className={MOVE}
+                          aria-describedby={nameId}
+                          onClick={() => controls.onEdit(kind, line)}
+                        >
+                          Ubah Nominal
+                        </Button>
+                        {line.correction ? (
+                          <Button
+                            variant="ghost"
+                            className={MOVE}
+                            aria-describedby={nameId}
+                            onClick={() => controls.onRevert(kind, line)}
+                          >
+                            Kembalikan ke Hitungan Sistem
+                          </Button>
+                        ) : null}
                       </span>
                     ) : null}
                   </div>
