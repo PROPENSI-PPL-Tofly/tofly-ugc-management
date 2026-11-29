@@ -46,6 +46,13 @@ describe("instrumentation-client", () => {
     expect(client.onRouterTransitionStart).toBe(captureRouterTransitionStart);
   });
 
+  // The Content-Security-Policy has no connect-src, so the browser may only call our own origin.
+  it("sends every event through our own server, so the CSP stays closed to other hosts", async () => {
+    await loadClient();
+
+    expect(init).toHaveBeenCalledWith(expect.objectContaining({ tunnel: true }));
+  });
+
   it("samples traces at 10% in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);

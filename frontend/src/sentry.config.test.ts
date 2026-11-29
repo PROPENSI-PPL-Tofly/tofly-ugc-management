@@ -1,8 +1,11 @@
-import { init } from "@sentry/nextjs";
+import { init, serveTunnelIntegration } from "@sentry/nextjs";
 
 // These files call Sentry.init at import time. Mock the SDK so the test measures our configuration
 // (DSN + sample rate) rather than sending events.
-vi.mock("@sentry/nextjs", () => ({ init: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({
+  init: vi.fn(),
+  serveTunnelIntegration: vi.fn(() => "serve-tunnel"),
+}));
 
 const DSN = "https://public@example.invalid/1";
 
@@ -24,7 +27,9 @@ describe("Sentry server/edge boot configs", () => {
 
     await import(path);
 
-    expect(init).toHaveBeenCalledWith({ dsn: DSN, tracesSampleRate: 1.0 });
+    expect(init).toHaveBeenCalledWith(
+      expect.objectContaining({ dsn: DSN, tracesSampleRate: 1.0 }),
+    );
   });
 
   it.each(CONFIGS)("%s config samples 10% of traces in production", async (_name, path) => {
@@ -34,6 +39,20 @@ describe("Sentry server/edge boot configs", () => {
 
     await import(path);
 
-    expect(init).toHaveBeenCalledWith({ dsn: DSN, tracesSampleRate: 0.1 });
+    expect(init).toHaveBeenCalledWith(
+      expect.objectContaining({ dsn: DSN, tracesSampleRate: 0.1 }),
+    );
+  });
+
+  it("answers the browser's tunnel on the Node server, for our own DSN only", async () => {
+    vi.resetModules();
+
+    await import("./sentry.server.config");
+
+    expect(init).toHaveBeenCalledWith(
+      expect.objectContaining({ integrations: ["serve-tunnel"] }),
+    );
+    // No allowedDsns: the SDK then forwards to the server's own DSN and refuses any other.
+    expect(serveTunnelIntegration).toHaveBeenCalledExactlyOnceWith();
   });
 });
