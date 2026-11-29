@@ -1,5 +1,10 @@
 import { AMOUNT_INVALID, REASON_EMPTY } from "./invoice-adjustment";
-import type { LineTarget } from "./line-correction";
+import {
+  AMOUNT_INVALID as AMOUNT_INVALID_LINE,
+  AMOUNT_TOO_LARGE,
+  REASON_REQUIRED,
+  type LineTarget,
+} from "./line-correction";
 
 const { sessionCookies, incoming } = vi.hoisted(() => ({
   sessionCookies: [] as { name: string; value: string }[],
@@ -588,6 +593,22 @@ describe("correctInvoiceLine", () => {
       ok: false,
       code: "INVOICE_LINE_NOT_FOUND",
       message: "Baris invoice tidak ditemukan.",
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // OWASP A06:2025: the action is a public endpoint, so it checks the draft itself rather than
+  // trusting the form did. "50.000" sent past the form would otherwise reach 32.1 as Rp50.
+  it.each([
+    [{ amount: "50.000", reason: "Koreksi" }, { amount: AMOUNT_INVALID_LINE }],
+    [{ amount: "10000001", reason: "Koreksi" }, { amount: AMOUNT_TOO_LARGE }],
+    [{ amount: "0", reason: "   " }, { reason: REASON_REQUIRED }],
+  ])("checks the correction %j in the backend's words before anything is sent", async (draft, fieldErrors) => {
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, draft)).resolves.toEqual({
+      ok: false,
+      code: "INVALID",
+      message: "Data koreksi tidak valid",
+      fieldErrors,
     });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
