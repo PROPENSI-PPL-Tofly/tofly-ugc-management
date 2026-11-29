@@ -129,7 +129,8 @@ describe('MyProposalsService.create', () => {
     });
   });
 
-  it('finds the contract that is running today in Jakarta: started, and not yet ended', async () => {
+  // One ended early (PBI-37) keeps running until its last day, but takes no new work.
+  it('finds the contract that is running today in Jakarta: started, not yet ended, and not ended early', async () => {
     const { tx, service } = setup();
 
     await service.create(CREATOR, INPUT);
@@ -139,6 +140,7 @@ describe('MyProposalsService.create', () => {
         creator_id: CREATOR,
         start_date: { lte: day('2026-11-21') },
         end_date: { gte: day('2026-11-21') },
+        original_end_date: null,
       },
       select: { id: true, start_date: true, end_date: true },
       orderBy: { start_date: 'desc' },

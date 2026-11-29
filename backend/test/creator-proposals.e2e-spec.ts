@@ -293,6 +293,30 @@ describe('Creator proposals (e2e)', () => {
     });
   });
 
+  // PBI-37: a contract ended early runs until its last day, but takes no new work.
+  describe('a contract ended early', () => {
+    it('refuses a new proposal with 403, and leaves a closed one unscheduled at H-1', async () => {
+      const eko = await creator('Eko', [{ start: -60, end: 60 }]);
+      const made = await eko.client.post('/me/contents/proposals').send(body(40)).expect(201);
+      await admin
+        .post(`/creators/${eko.creatorId}/contracts/${eko.contractIds[0]}/early-end`)
+        .send({ invoice: 'pay', lastDay: iso(30), reason: 'violation', note: 'Diakhiri untuk uji.' })
+        .expect(200);
+
+      const res = await eko.client.post('/me/contents/proposals').send(body(20)).expect(403);
+      expect(res.body.code).toBe('NO_ACTIVE_CONTRACT');
+      const invoices = await eko.client.get('/me/invoices').expect(200);
+      expect(invoices.body.items[0].contract.endedEarly).toBe(true);
+
+      // Its H-1 has come, and any read of contents runs the scheduling.
+      await prisma.contents.update({ where: { id: made.body.id }, data: { deadline: day(1) } });
+      await eko.client.get('/me/contents').expect(200);
+      const closed = await prisma.contents.findUniqueOrThrow({ where: { id: made.body.id } });
+      expect(closed.closed_at).toBeInstanceOf(Date);
+      expect(closed.status).toBe('pending');
+    });
+  });
+
   describe('withdrawing (AC 5)', () => {
     it('removes the creator’s own pending proposal, once', async () => {
       const made = await rani.client.post('/me/contents/proposals').send(body(30, { name: 'Dibatalkan' }));
