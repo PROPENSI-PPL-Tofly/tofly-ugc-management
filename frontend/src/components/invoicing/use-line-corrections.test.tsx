@@ -149,4 +149,59 @@ describe("useLineCorrections", () => {
       "Hitungan sistem: Rp150.000",
     );
   });
+
+  it("saves the typed amount through correctInvoiceLine, toasts Nominal diperbarui. and closes the form", async () => {
+    const onMutated = vi.fn();
+    render(<Host onMutated={onMutated} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah Nominal" }));
+    fireEvent.change(
+      within(formOf()).getByRole("textbox", { name: "Nominal Baru (Rp)" }),
+      { target: { value: "50000" } },
+    );
+    fireEvent.change(
+      within(formOf()).getByRole("textbox", { name: "Alasan" }),
+      { target: { value: "Brief berubah" } },
+    );
+    fireEvent.click(within(formOf()).getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() =>
+      expect(onMutated).toHaveBeenCalledExactlyOnceWith("Nominal diperbarui."),
+    );
+    expect(actions.correctInvoiceLine).toHaveBeenCalledExactlyOnceWith(
+      CONTRACT,
+      { component: "penalty", contentId: CONTENT },
+      { amount: "50000", reason: "Brief berubah" },
+    );
+    expect(
+      screen.queryByRole("region", { name: "Ubah Nominal Review Serum" }),
+    ).not.toBeInTheDocument();
+  });
+
+  // Saved at once, with no confirmation, as the prototype does (AC 2).
+  it("takes the line to 0 on Hapus dari Penalti and toasts Baris dihapus dari penalti.", async () => {
+    const onMutated = vi.fn();
+    render(<Host onMutated={onMutated} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah Nominal" }));
+    fireEvent.change(
+      within(formOf()).getByRole("textbox", { name: "Alasan" }),
+      { target: { value: "Dibatalkan brand" } },
+    );
+    fireEvent.click(
+      within(formOf()).getByRole("button", { name: "Hapus dari Penalti" }),
+    );
+
+    await vi.waitFor(() =>
+      expect(onMutated).toHaveBeenCalledExactlyOnceWith(
+        "Baris dihapus dari penalti.",
+      ),
+    );
+    expect(actions.correctInvoiceLine).toHaveBeenCalledExactlyOnceWith(
+      CONTRACT,
+      { component: "penalty", contentId: CONTENT },
+      { amount: "0", reason: "Dibatalkan brand" },
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
 });
