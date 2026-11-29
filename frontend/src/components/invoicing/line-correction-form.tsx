@@ -5,13 +5,23 @@ import { Button } from "@/components/ui/button";
 import { CharLimit } from "@/components/ui/char-limit";
 import { InfoTip } from "@/components/ui/info-tip";
 import { REASON_MAX_LENGTH } from "@/lib/invoice-adjustment";
-import type {
-  LineCorrectionDraft,
-  LineCorrectionErrors,
+import {
+  validateLineCorrection,
+  type LineCorrectionDraft,
+  type LineCorrectionErrors,
 } from "@/lib/line-correction";
 
 const FIELD =
   "rounded-(--radius-control) border border-rule bg-surface px-3 py-1.5";
+
+/** One field's message, or nothing when the field is fine. */
+function FieldError({ message }: Readonly<{ message?: string }>) {
+  return message ? (
+    <span role="alert" className="text-xs text-red-ink">
+      {message}
+    </span>
+  ) : null;
+}
 
 /**
  * The inline Ubah Nominal form under one penalty or bonus line of a Final invoice (PBI-32, 32.3),
@@ -23,6 +33,7 @@ export function LineCorrectionForm({
   name,
   systemAmount,
   start,
+  onSave,
 }: Readonly<{
   /** The line's content, which names the form. */
   name: string;
@@ -45,12 +56,20 @@ export function LineCorrectionForm({
     amount: String(start.amount),
     reason: start.reason,
   });
+  const [shown, setShown] = useState<LineCorrectionErrors>({});
   const id = useId();
   const amountRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     amountRef.current?.focus();
   }, []);
+
+  // The same check the server action makes, so the admin hears it before anything is sent.
+  function save() {
+    const found = validateLineCorrection(draft);
+    setShown(found);
+    if (Object.keys(found).length === 0) onSave(draft);
+  }
 
   return (
     <section
@@ -79,6 +98,7 @@ export function LineCorrectionForm({
           }
           className={FIELD}
         />
+        <FieldError message={shown.amount} />
       </div>
 
       <div className="flex flex-col gap-1.5 text-[13px]">
@@ -101,12 +121,15 @@ export function LineCorrectionForm({
           length={Array.from(draft.reason).length}
           max={REASON_MAX_LENGTH}
         />
+        <FieldError message={shown.reason} />
       </div>
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost">Batal</Button>
         <Button variant="danger-outline">Hapus dari Penalti</Button>
-        <Button variant="accent">Simpan</Button>
+        <Button variant="accent" onClick={save}>
+          Simpan
+        </Button>
       </div>
     </section>
   );
