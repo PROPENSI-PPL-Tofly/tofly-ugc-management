@@ -253,7 +253,14 @@ describe('Creator proposals (e2e)', () => {
       const detail = await rani.client.get(`/me/contents/${proposalId}`).expect(200);
 
       expect(detail.body).toMatchObject({ status: 'pending', waitingOn: 'admin', creatorActions: ['cancel_proposal'] });
-      expect(detail.body.events[0]).toMatchObject({ type: 'scheduled', actor: { role: 'creator' } });
+      expect(detail.body.events[0]).toMatchObject({
+        type: 'scheduled',
+        actor: { role: 'creator' },
+        payload: { note: 'Pakai produk di rumah.' },
+      });
+      // The admin who decides reads the note too.
+      const review = await admin.get(`/contents/${proposalId}`).expect(200);
+      expect(review.body.events[0].payload).toEqual({ note: 'Pakai produk di rumah.' });
       // A proposal nobody accepted reads as missing to the hand-in routes, so no draft or link can
       // be sent for it (AC 5).
       await rani.client

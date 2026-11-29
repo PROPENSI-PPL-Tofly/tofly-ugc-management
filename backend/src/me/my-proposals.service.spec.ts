@@ -132,6 +132,7 @@ describe('MyProposalsService.create', () => {
 
     expect(tx.contents.create.mock.calls[0][0].data.proposal_notes).toBeNull();
     expect(created.notes).toBeNull();
+    expect(tx.content_events.create.mock.calls[0][0].data.event_data).toEqual({});
   });
 
   // AC: "a timeline event for each". The step is the content's first, the creator's own, the
@@ -149,7 +150,7 @@ describe('MyProposalsService.create', () => {
         actor_name: 'Rani Kusuma',
         actor_role: 'creator',
         occurred_at: NOW,
-        event_data: {},
+        event_data: { note: 'Pakai produk di rumah.' },
       },
     });
   });
