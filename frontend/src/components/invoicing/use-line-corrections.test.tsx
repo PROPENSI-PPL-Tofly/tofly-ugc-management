@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { InvoiceBreakdown } from "@/lib/invoice-breakdown";
 import { BreakdownLines } from "./breakdown-popup";
 import { useLineCorrections } from "./use-line-corrections";
@@ -98,6 +98,15 @@ function Host({
       {lines.dialog}
     </>
   );
+}
+
+/** A request that stays on its way until the test answers it. */
+function pending() {
+  let answer: (outcome: unknown) => void = () => {};
+  const promise = new Promise((resolve) => {
+    answer = resolve;
+  });
+  return { promise, answer };
 }
 
 const formOf = () =>
@@ -248,5 +257,56 @@ describe("useLineCorrections", () => {
       },
     );
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  // OWASP A06:2025: a correction moves money and is logged; a second press while the first is
+  // on its way must not send a second one.
+  it("sends one correction however often Simpan is pressed while it is on its way", async () => {
+    const request = pending();
+    actions.correctInvoiceLine.mockReturnValue(request.promise);
+    render(<Host />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah Nominal" }));
+    fireEvent.change(
+      within(formOf()).getByRole("textbox", { name: "Alasan" }),
+      { target: { value: "Brief berubah" } },
+    );
+    const save = within(formOf()).getByRole("button", { name: "Simpan" });
+    fireEvent.click(save);
+    fireEvent.click(save);
+
+    expect(save).toBeDisabled();
+    expect(
+      within(formOf()).getByRole("button", { name: "Hapus dari Penalti" }),
+    ).toBeDisabled();
+    expect(actions.correctInvoiceLine).toHaveBeenCalledOnce();
+    await act(async () => request.answer({ ok: true }));
+  });
+
+  it("offers no move on the lines while a revert is on its way", async () => {
+    const request = pending();
+    actions.revertInvoiceLine.mockReturnValue(request.promise);
+    render(<Host breakdown={CORRECTED} />);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Kembalikan ke Hitungan Sistem" }),
+    );
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Kembalikan",
+      }),
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Kembalikan ke Hitungan Sistem" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Ubah Nominal" }),
+    ).not.toBeInTheDocument();
+    await act(async () => request.answer({ ok: true }));
+    expect(
+      screen.getByRole("button", { name: "Ubah Nominal" }),
+    ).toBeInTheDocument();
+    expect(actions.revertInvoiceLine).toHaveBeenCalledOnce();
   });
 });
