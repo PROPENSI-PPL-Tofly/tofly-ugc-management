@@ -372,6 +372,19 @@ describe('Creator proposals (e2e)', () => {
       expect(answers.filter((answer) => answer.status === 200)).toHaveLength(1);
     });
 
+    // The H-1 scheduling runs before the withdrawal itself, not only before a list is read, so a
+    // page left open overnight cannot withdraw what the system had already to schedule.
+    it('answers 409 once its H-1 has come, even when nothing was read since', async () => {
+      const made = await rani.client.post('/me/contents/proposals').send(body(42, { name: 'Sudah H-1' })).expect(201);
+      await prisma.contents.update({ where: { id: made.body.id }, data: { deadline: day(1) } });
+
+      await rani.client.delete(`/me/contents/proposals/${made.body.id}`).expect(409);
+
+      expect(await prisma.contents.findUniqueOrThrow({ where: { id: made.body.id } })).toMatchObject({
+        status: 'scheduled',
+      });
+    });
+
     it('answers 400 for an id that is not a UUID', async () => {
       await rani.client.delete('/me/contents/proposals/not-a-uuid').expect(400);
     });
