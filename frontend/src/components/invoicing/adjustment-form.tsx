@@ -65,9 +65,9 @@ export function AdjustmentForm({
     setBusy(true);
     setRefusal(null);
     try {
-      const outcome = editing
-        ? await updateInvoiceAdjustment(contractId, editing.id, draft)
-        : await addInvoiceAdjustment(contractId, draft);
+      const outcome = await (editing
+        ? updateInvoiceAdjustment(contractId, editing.id, draft)
+        : addInvoiceAdjustment(contractId, draft));
       if (outcome.ok) {
         onMutated();
         return;
