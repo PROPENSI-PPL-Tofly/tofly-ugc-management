@@ -2,6 +2,7 @@ import {
   AMOUNT_INVALID,
   AMOUNT_REQUIRED,
   AMOUNT_TOO_LARGE,
+  lineCorrectionBody,
   REASON_TOO_LONG,
   REASON_REQUIRED,
   validateLineCorrection,
@@ -125,6 +126,32 @@ describe("validateLineCorrection", () => {
     ).toStrictEqual({
       amount: AMOUNT_REQUIRED,
       reason: REASON_REQUIRED,
+    });
+  });
+});
+
+describe("lineCorrectionBody", () => {
+  it("reads the typed amount as a number and trims the reason, as the API takes them", () => {
+    expect(
+      lineCorrectionBody({
+        amount: " 75000 ",
+        reason: "  Telat karena brief berubah  ",
+      }),
+    ).toStrictEqual({ amount: 75000, reason: "Telat karena brief berubah" });
+  });
+
+  // Who corrected it, when, and the system amount stay the server's to set (32.1, AC 3).
+  it("sends nothing but the amount and the reason, whatever else a caller hands in", () => {
+    const crafted = {
+      amount: "0",
+      reason: "Hapus",
+      systemAmount: 1,
+      actorId: "someone-else",
+    } as LineCorrectionDraft;
+
+    expect(lineCorrectionBody(crafted)).toStrictEqual({
+      amount: 0,
+      reason: "Hapus",
     });
   });
 });
