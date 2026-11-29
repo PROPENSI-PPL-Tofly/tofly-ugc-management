@@ -41,6 +41,14 @@ describe("toCreatorInvoices", () => {
     expect(invoice).toMatchObject({ extraAmount: 0, penaltyAmount: 0, bonusAmount: null, notStarted: true });
   });
 
+  // PBI-37: an early end only moves the end date, so the API says it apart (PBI-14 AC 3).
+  it("says a contract was ended early, and only then", () => {
+    const ended = { ...RAW_MY_RUNNING, contract: { ...RAW_MY_RUNNING.contract, endedEarly: true } };
+
+    expect(only(ended).endedEarly).toBe(true);
+    expect(only(RAW_MY_RUNNING)).not.toHaveProperty("endedEarly");
+  });
+
   it("dates each step the invoice has reached: Final by its snapshot, Bukti Bayar by the proof's upload", () => {
     expect(only(RAW_MY_PAID).reachedAt).toEqual({
       finalized: "2026-09-02T02:00:00Z",

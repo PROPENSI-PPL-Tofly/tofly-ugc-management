@@ -93,6 +93,7 @@ describe("proposalContract", () => {
     ["a finalized invoice", invoice({ status: "finalized" })],
     ["a cancelled invoice", invoice({ status: "cancelled" })],
     ["a contract that has not started", invoice({ notStarted: true })],
+    ["a contract ended early, though it still runs", invoice({ endedEarly: true })],
     ["a contract that ended before today", invoice({ periodEnd: "2026-11-15" })],
   ])("is nothing for %s", (_, row) => {
     expect(proposalContract([row], TODAY)).toBeNull();
