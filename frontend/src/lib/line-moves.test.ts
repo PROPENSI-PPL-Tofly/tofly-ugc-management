@@ -7,14 +7,14 @@ import {
 } from "./line-moves";
 
 const CONTRACT = "11111111-1111-4111-8111-111111111111";
-const LINE: MovableLine = {
+const LINE = {
   target: {
     component: "penalty",
     contentId: "33333333-3333-4333-8333-333333333333",
   },
   name: "Review Serum",
   systemAmount: "Rp150.000",
-};
+} satisfies MovableLine;
 
 // The receiver is stubbed: the server actions behind it are invoice-actions.server.test's.
 function receiver(): LineMoveReceiver {

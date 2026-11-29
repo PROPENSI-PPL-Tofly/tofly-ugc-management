@@ -78,3 +78,23 @@ export function removeMove(
       receiver.correct(contractId, line.target, { amount: "0", reason }),
   };
 }
+
+/**
+ * Kembalikan ke Hitungan Sistem: the line back at what Finalize froze. Only a corrected line has
+ * one to go back to, so its system amount is known; the admin confirms before anything is sent.
+ */
+export function revertMove(
+  receiver: LineMoveReceiver,
+  contractId: string,
+  line: MovableLine & { systemAmount: string },
+): LineMove {
+  return {
+    confirm: {
+      title: "Kembalikan ke hitungan sistem?",
+      message: `"${line.name}" kembali ke ${line.systemAmount}.`,
+      confirmLabel: "Kembalikan",
+    },
+    done: "Nominal dikembalikan ke hitungan sistem.",
+    run: () => receiver.revert(contractId, line.target),
+  };
+}
