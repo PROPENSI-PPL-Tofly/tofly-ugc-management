@@ -130,4 +130,41 @@ describe("LineCorrectionForm", () => {
       within(form).getByRole("button", { name: "Hapus dari Bonus" }),
     ).toBeInTheDocument();
   });
+
+  it("closes on Batal, sending nothing", () => {
+    const { form, props } = renderForm();
+    fireEvent.click(within(form).getByRole("button", { name: "Batal" }));
+
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(props.onSave).not.toHaveBeenCalled();
+    expect(props.onRemove).not.toHaveBeenCalled();
+  });
+
+  it("offers no button while a move is on its way", () => {
+    const { form } = renderForm({ busy: true });
+
+    for (const name of ["Batal", "Hapus dari Penalti", "Simpan"]) {
+      expect(within(form).getByRole("button", { name })).toBeDisabled();
+    }
+  });
+
+  it("says the server's refusal in the form and its messages under their fields", () => {
+    const { form } = renderForm({
+      refusal:
+        "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+      errors: {
+        amount: "Nominal maksimal Rp10.000.000",
+        reason: "Alasan maksimal 500 karakter",
+      },
+    });
+
+    const alerts = within(form)
+      .getAllByRole("alert")
+      .map((alert) => alert.textContent);
+    expect(alerts).toStrictEqual([
+      "Nominal maksimal Rp10.000.000",
+      "Alasan maksimal 500 karakter",
+      "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+    ]);
+  });
 });
