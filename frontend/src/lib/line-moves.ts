@@ -57,3 +57,24 @@ export function correctMove(
     run: () => receiver.correct(contractId, line.target, draft),
   };
 }
+
+/** What a removed line was part of, as its toast names it. */
+const PART: Record<LineTarget["component"], string> = {
+  penalty: "penalti",
+  bonus: "bonus",
+};
+
+/** Hapus dari Penalti / Hapus dari Bonus: the line at 0, out of the total, for the typed reason. */
+export function removeMove(
+  receiver: LineMoveReceiver,
+  contractId: string,
+  line: MovableLine,
+  reason: string,
+): LineMove {
+  return {
+    confirm: null,
+    done: `Baris dihapus dari ${PART[line.target.component]}.`,
+    run: () =>
+      receiver.correct(contractId, line.target, { amount: "0", reason }),
+  };
+}
