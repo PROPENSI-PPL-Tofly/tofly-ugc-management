@@ -7,10 +7,7 @@ Sentry.init({
   // call no other host, and this keeps it that way. Served in sentry.server.config.ts.
   tunnel: true,
   tracesSampleRate: process.env.NODE_ENV === "development" ? 1.0 : 0.1,
-  integrations: [
-    Sentry.replayIntegration(),
-    Sentry.feedbackIntegration({ colorScheme: "system" }),
-  ],
+  integrations: [Sentry.replayIntegration()],
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
 });
