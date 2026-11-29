@@ -12,6 +12,7 @@ import { AdjustmentForm } from "./adjustment-form";
 
 const moves = vi.hoisted(() => ({
   addInvoiceAdjustment: vi.fn(),
+  updateInvoiceAdjustment: vi.fn(),
 }));
 
 vi.mock("@/lib/invoice-actions.server", () => moves);
@@ -204,5 +205,59 @@ describe("AdjustmentForm", () => {
 
     expect(onClose).toHaveBeenCalled();
     expect(moves.addInvoiceAdjustment).not.toHaveBeenCalled();
+  });
+});
+
+// PBI-32 (32.4): "Ubah" opens the same form on one adjustment, filled with what it holds, under
+// the same rules as adding one (AC 6).
+describe("AdjustmentForm, editing one adjustment", () => {
+  const ADJUSTMENT = {
+    id: "22222222-2222-4222-8222-222222222222",
+    amount: -150000,
+    reason: "Salah hitung bonus",
+    createdAt: "2026-11-20T03:00:00Z",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    moves.updateInvoiceAdjustment.mockResolvedValue({ ok: true });
+  });
+
+  function edit(onMutated = vi.fn()) {
+    render(<AdjustmentForm contractId={CONTRACT} editing={ADJUSTMENT} onClose={vi.fn()} onMutated={onMutated} />);
+    return onMutated;
+  }
+
+  it("is titled Ubah Penyesuaian and opens on the adjustment's own amount and reason", () => {
+    edit();
+
+    expect(screen.getByRole("region", { name: "Ubah Penyesuaian" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Nominal (Rp)" })).toHaveValue("-150000");
+    expect(screen.getByRole("textbox", { name: "Alasan" })).toHaveValue("Salah hitung bonus");
+    expect(screen.getByText("Akan dicatat: − Rp150.000")).toBeInTheDocument();
+  });
+
+  it("saves the change to that adjustment, not a new one, then hands the invoice back", async () => {
+    const onMutated = edit();
+    fill("-100000", "  Salah hitung bonus event  ");
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() => expect(onMutated).toHaveBeenCalledOnce());
+    expect(moves.updateInvoiceAdjustment).toHaveBeenCalledExactlyOnceWith(CONTRACT, ADJUSTMENT.id, {
+      amount: "-100000",
+      reason: "  Salah hitung bonus event  ",
+    });
+    expect(moves.addInvoiceAdjustment).not.toHaveBeenCalled();
+  });
+
+  it("refuses a zero as adding one does, and sends nothing", () => {
+    edit();
+    fill("0", "Salah hitung bonus");
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    expect(screen.getByText(AMOUNT_INVALID)).toBeInTheDocument();
+    expect(moves.updateInvoiceAdjustment).not.toHaveBeenCalled();
   });
 });
