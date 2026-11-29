@@ -96,6 +96,11 @@ export function proposalWindowFor(
   return contract ? proposalWindow({ ...contract, today, bufferDays }) : null;
 }
 
+// Characters as the API counts them: an emoji is one, though it takes two UTF-16 units.
+export function proposalLength(text: string): number {
+  return Array.from(text).length;
+}
+
 /** AC 1 and AC 2, in the prototype's words; an empty object when the proposal may be sent. */
 export function checkProposal(fields: ProposalFields, window: ProposalWindow): ProposalErrors {
   const errors: ProposalErrors = {};
@@ -105,17 +110,17 @@ export function checkProposal(fields: ProposalFields, window: ProposalWindow): P
   const brief = fields.brief.trim();
 
   if (name === "") errors.name = "Nama konten wajib diisi";
-  else if (name.length > PROPOSAL_NAME_MAX) errors.name = "Nama konten maksimal 100 karakter";
+  else if (proposalLength(name) > PROPOSAL_NAME_MAX) errors.name = "Nama konten maksimal 100 karakter";
 
   if (brief === "") errors.brief = "Brief wajib diisi";
-  else if (brief.length > PROPOSAL_BRIEF_MAX) errors.brief = "Brief maksimal 1.000 karakter";
+  else if (proposalLength(brief) > PROPOSAL_BRIEF_MAX) errors.brief = "Brief maksimal 1.000 karakter";
 
   if (fields.deadline === "") errors.deadline = "Pilih deadline";
   else if (fields.deadline < window.first || fields.deadline > window.last) {
     errors.deadline = proposalWindowLabel(window);
   }
 
-  if (fields.notes.trim().length > PROPOSAL_NOTES_MAX) errors.notes = "Catatan maksimal 500 karakter";
+  if (proposalLength(fields.notes.trim()) > PROPOSAL_NOTES_MAX) errors.notes = "Catatan maksimal 500 karakter";
 
   return errors;
 }

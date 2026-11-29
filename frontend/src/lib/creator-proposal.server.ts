@@ -6,16 +6,23 @@ import { fetchMyInvoices } from "./creator-invoice.server";
 import { proposalWindowFor, type ProposalWindow } from "./creator-proposal";
 import { fetchDeadlineBuffer } from "./deadline-buffer.server";
 
+// Open with the days the creator may propose a deadline on; closed with no running contract or
+// no day left (AC 3); failed when a read failed, which is not a "no", so Task Saya says so.
+export type ProposalAccess =
+  | { kind: "open"; window: ProposalWindow }
+  | { kind: "closed" }
+  | { kind: "failed" };
+
 /**
- * The days the creator may propose a deadline on today, or null when they may not propose: no
- * running contract, no day left, or a read that failed. Null hides the button and nothing else,
- * so Task Saya's list still loads; the API judges every proposal again anyway (AC 3).
+ * Whether the creator may propose today, and on which days. Neither a "no" nor a failed read
+ * takes Task Saya's list down; the API judges every proposal again anyway (AC 3).
  */
-export async function loadProposalWindow(today: string): Promise<ProposalWindow | null> {
+export async function loadProposalWindow(today: string): Promise<ProposalAccess> {
   try {
     const [invoices, bufferDays] = await Promise.all([fetchMyInvoices(), fetchDeadlineBuffer()]);
-    return proposalWindowFor(invoices, today, bufferDays);
+    const window = proposalWindowFor(invoices, today, bufferDays);
+    return window ? { kind: "open", window } : { kind: "closed" };
   } catch {
-    return null;
+    return { kind: "failed" };
   }
 }

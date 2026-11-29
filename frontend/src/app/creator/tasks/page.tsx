@@ -129,8 +129,8 @@ export default async function TaskSayaPage({
   const parsed = parseMyTasksParams(params);
   const state = view === "calendar" ? calendarParams(parsed) : parsed;
   const invalidStatuses = unknownStatuses(params);
-  // PBI-14 (14.2): read beside the list, never in its way; null hides Ajukan Konten (AC 3).
-  const [loaded, proposalWindow] = await Promise.all([load(state, view), loadProposalWindow(jakartaDay())]);
+  // PBI-14 (14.2): read beside the list, never in its way; only an open window shows Ajukan Konten (AC 3).
+  const [loaded, proposal] = await Promise.all([load(state, view), loadProposalWindow(jakartaDay())]);
   const firstPage = buildMyTasksQuery({ ...state, page: 1 });
   const retrySearch = new URLSearchParams({
     ...buildMyTasksQuery(state),
@@ -143,11 +143,17 @@ export default async function TaskSayaPage({
           title="Tugas Saya"
           action={
             <div className="flex flex-wrap items-center gap-2">
-              {proposalWindow ? <ProposeContent window={proposalWindow} /> : null}
+              {proposal.kind === "open" ? <ProposeContent window={proposal.window} /> : null}
               <TaskViewToggle view={view} state={state} />
             </div>
           }
       >
+        {proposal.kind === "failed" ? (
+            <p role="status" className={NOTICE}>
+              Ajukan Konten belum bisa dimuat. Coba muat ulang beberapa saat lagi.
+            </p>
+        ) : null}
+
         {invalid === null ? null : (
             <p role="status" className={NOTICE}>
               Halaman &#8220;{invalid}&#8221; tidak dikenal, menampilkan halaman pertama.

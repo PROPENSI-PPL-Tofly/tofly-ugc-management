@@ -15,6 +15,7 @@ import {
   PROPOSAL_NAME_MAX,
   PROPOSAL_NOTES_MAX,
   checkProposal,
+  proposalLength,
   proposalWindowLabel,
   type ProposalErrors,
   type ProposalFields,
@@ -144,7 +145,7 @@ export function ProposeContent({ window }: Readonly<{ window: ProposalWindow }>)
             label="Nama Konten"
             error={errors.name}
             errorId={`${ids.name}-error`}
-            note={<CharLimit id={ids.nameCount} length={fields.name.length} max={PROPOSAL_NAME_MAX} />}
+            note={<CharLimit id={ids.nameCount} length={proposalLength(fields.name)} max={PROPOSAL_NAME_MAX} />}
           >
             <input
               type="text"
@@ -163,7 +164,7 @@ export function ProposeContent({ window }: Readonly<{ window: ProposalWindow }>)
             label="Brief"
             error={errors.brief}
             errorId={`${ids.brief}-error`}
-            note={<CharLimit id={ids.briefCount} length={fields.brief.length} max={PROPOSAL_BRIEF_MAX} />}
+            note={<CharLimit id={ids.briefCount} length={proposalLength(fields.brief)} max={PROPOSAL_BRIEF_MAX} />}
           >
             <textarea
               rows={4}
@@ -205,7 +206,7 @@ export function ProposeContent({ window }: Readonly<{ window: ProposalWindow }>)
             optional
             error={errors.notes}
             errorId={`${ids.notes}-error`}
-            note={<CharLimit id={ids.notesCount} length={fields.notes.length} max={PROPOSAL_NOTES_MAX} />}
+            note={<CharLimit id={ids.notesCount} length={proposalLength(fields.notes)} max={PROPOSAL_NOTES_MAX} />}
           >
             <textarea
               rows={2}
