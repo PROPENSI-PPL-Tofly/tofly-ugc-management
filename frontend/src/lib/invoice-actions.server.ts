@@ -159,6 +159,27 @@ export async function deleteInvoiceAdjustment(contractId: string, adjustmentId: 
   return move(() => backendDelete(path));
 }
 
+/** The platforms a bonus line can be on, as 32.1's checkLinePlatform knows them. */
+const LINE_PLATFORMS: readonly string[] = ["instagram", "tiktok"];
+
+/**
+ * One line's path, or why there is none: the invoice's guards first, then a target 32.1 has a
+ * route for. The target comes from the browser, so a content id that is not a UUID, a platform
+ * the app does not have or a part without lines never reaches the URL (OWASP A01:2025).
+ */
+async function linePath(contractId: string, target: LineTarget): Promise<string | ActionOutcome> {
+  const blocked = await allowed(contractId);
+  if (blocked) return blocked;
+
+  const missing = refuse("INVOICE_LINE_NOT_FOUND", REFUSAL_MESSAGES.INVOICE_LINE_NOT_FOUND);
+  if (!isUuid(target.contentId)) return missing;
+  if (target.component === "penalty") return `/invoices/${contractId}/lines/penalty/${target.contentId}`;
+  if (target.component === "bonus" && LINE_PLATFORMS.includes(target.platform)) {
+    return `/invoices/${contractId}/lines/performance-bonus/${target.contentId}/${target.platform}`;
+  }
+  return missing;
+}
+
 /**
  * "Ubah Nominal" on one penalty or bonus line of a Final invoice (PBI-32, 32.3): its new amount,
  * 0 to take it out of the total, and why. Sent to 32.1, which keeps the system amount beside it.
@@ -168,14 +189,10 @@ export async function correctInvoiceLine(
   target: LineTarget,
   draft: LineCorrectionDraft,
 ): Promise<ActionOutcome> {
-  const blocked = await allowed(contractId);
-  if (blocked) return blocked;
+  const path = await linePath(contractId, target);
+  if (typeof path !== "string") return path;
 
-  const line =
-    target.component === "penalty"
-      ? `penalty/${target.contentId}`
-      : `performance-bonus/${target.contentId}/${target.platform}`;
-  return move(() => backendPut(`/invoices/${contractId}/lines/${line}`, lineCorrectionBody(draft)));
+  return move(() => backendPut(path, lineCorrectionBody(draft)));
 }
 
 /**
