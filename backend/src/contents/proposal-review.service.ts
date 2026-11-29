@@ -35,6 +35,13 @@ interface ProposalRow {
   contracts: { creator_id: string; start_date: Date; end_date: Date };
 }
 
+/** Proposals nobody decided on whose H-1 has come; one an early end closed is not among them. */
+interface OpenDueProposals {
+  status: 'pending';
+  closed_at: null;
+  deadline: { lte: Date };
+}
+
 /** The slice of Prisma this service touches, so tests can stub exactly that. */
 export interface ProposalReviewClient {
   contents: {
@@ -47,10 +54,10 @@ export interface ProposalReviewClient {
       data: { status: 'scheduled' };
     }) => Promise<{ count: number }>;
     count: (args: {
-      where: { status: 'pending'; deadline: { lte: Date } };
+      where: OpenDueProposals;
     }) => Promise<number>;
     updateManyAndReturn: (args: {
-      where: { status: 'pending'; deadline: { lte: Date } };
+      where: OpenDueProposals;
       data: { status: 'scheduled' };
       select: { id: true };
     }) => Promise<{ id: string }[]>;
@@ -249,7 +256,12 @@ export class ProposalReviewService {
    * connections for three round trips, which is what limited throughput under load.
    */
   async scheduleDue(now: Date): Promise<number> {
-    const due = { status: 'pending', deadline: { lte: schedulingCutoff(now) } } as const;
+    const due = {
+      status: 'pending',
+      // PBI-37 AC 7: closed content takes no more work, so its creator is not told it is scheduled.
+      closed_at: null,
+      deadline: { lte: schedulingCutoff(now) },
+    } as const;
     if ((await this.prisma.contents.count({ where: due })) === 0) return 0;
 
     const promoted = await this.prisma.$transaction(async (transaction) => {
