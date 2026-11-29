@@ -1,5 +1,6 @@
 import {
   correctMove,
+  readsAgain,
   removeMove,
   revertMove,
   type LineMoveReceiver,
@@ -103,5 +104,31 @@ describe("revertMove", () => {
       LINE.target,
     );
     expect(actions.correct).not.toHaveBeenCalled();
+  });
+});
+
+// OWASP A10:2025: 32.1 keeps no version on a line; it locks the invoice and checks its status
+// as it writes. A refusal that says the invoice moved under the admin means what they see is out
+// of date, so the Rincian reads it again rather than leave a move that can no longer go.
+describe("readsAgain", () => {
+  it.each([
+    "INVOICE_ALREADY_ACKNOWLEDGED",
+    "INVOICE_NOT_FINALIZED",
+    "INVOICE_CANCELLED",
+    "INVOICE_LINE_NOT_CORRECTED",
+    "INVOICE_LINE_NOT_FOUND",
+  ])("reads the invoice again after %s", (code) => {
+    expect(readsAgain({ ok: false, code, message: "x" })).toBe(true);
+  });
+
+  it.each(["INVALID", "FORBIDDEN", "HTTP_500", "constructor"])(
+    "leaves the Rincian as it is after %s, which reading again would not change",
+    (code) => {
+      expect(readsAgain({ ok: false, code, message: "x" })).toBe(false);
+    },
+  );
+
+  it("leaves it after a move that went through, which reads the invoice again anyway", () => {
+    expect(readsAgain({ ok: true })).toBe(false);
   });
 });
