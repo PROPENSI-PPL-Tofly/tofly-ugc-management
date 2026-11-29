@@ -3,6 +3,7 @@
 // and the server action read the same rules, tested without a DOM.
 
 import { MAX_ADJUSTMENT, REASON_MAX_LENGTH } from "./invoice-adjustment";
+import type { InvoiceStatus } from "./invoice";
 import type { BonusPlatform } from "./invoice-breakdown";
 
 export const AMOUNT_REQUIRED = "Nominal wajib diisi";
@@ -71,3 +72,11 @@ export function lineCorrectionBody(
 export type LineTarget =
   | { component: "penalty"; contentId: string }
   | { component: "bonus"; contentId: string; platform: BonusPlatform };
+
+/**
+ * Whether the penalty and bonus lines can be corrected: on a Final invoice only, until the creator
+ * acknowledges it (AC 1, 5, 12), as 32.1's assertCanCorrectLines says. The API refuses the rest.
+ */
+export function canCorrectLines(status: InvoiceStatus): boolean {
+  return status === "finalized";
+}
