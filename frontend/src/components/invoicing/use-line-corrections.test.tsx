@@ -109,6 +109,17 @@ function pending() {
   return { promise, answer };
 }
 
+/** Opens the form, writes a reason and presses Simpan. */
+async function saveWithReason() {
+  fireEvent.click(screen.getByRole("button", { name: "Ubah Nominal" }));
+  fireEvent.change(within(formOf()).getByRole("textbox", { name: "Alasan" }), {
+    target: { value: "Brief berubah" },
+  });
+  await act(async () => {
+    fireEvent.click(within(formOf()).getByRole("button", { name: "Simpan" }));
+  });
+}
+
 const formOf = () =>
   screen.getByRole("region", { name: "Ubah Nominal Review Serum" });
 
@@ -308,5 +319,97 @@ describe("useLineCorrections", () => {
       screen.getByRole("button", { name: "Ubah Nominal" }),
     ).toBeInTheDocument();
     expect(actions.revertInvoiceLine).toHaveBeenCalledOnce();
+  });
+
+  // OWASP A10:2025: each way a move can fail leaves the admin with something true to act on.
+  describe("when a move does not go through", () => {
+    it("keeps the form open with 32.1's messages under their fields", async () => {
+      actions.correctInvoiceLine.mockResolvedValue({
+        ok: false,
+        code: "INVALID",
+        message: "Data koreksi tidak valid",
+        fieldErrors: { amount: "Nominal maksimal Rp10.000.000" },
+      });
+      const onMutated = vi.fn();
+      render(<Host onMutated={onMutated} />);
+
+      await saveWithReason();
+
+      expect(
+        within(formOf()).getByText("Nominal maksimal Rp10.000.000"),
+      ).toBeInTheDocument();
+      expect(
+        within(formOf()).getByRole("textbox", { name: "Alasan" }),
+      ).toHaveValue("Brief berubah");
+      expect(onMutated).not.toHaveBeenCalled();
+    });
+
+    // The creator acknowledged while the panel was open: what the admin sees is out of date.
+    it("closes the form and has the invoice read again when it moved meanwhile", async () => {
+      const message =
+        "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.";
+      actions.correctInvoiceLine.mockResolvedValue({
+        ok: false,
+        code: "INVOICE_ALREADY_ACKNOWLEDGED",
+        message,
+      });
+      const onMutated = vi.fn();
+      const onStale = vi.fn();
+      render(<Host onMutated={onMutated} onStale={onStale} />);
+
+      await saveWithReason();
+
+      expect(onStale).toHaveBeenCalledExactlyOnceWith(message);
+      expect(onMutated).not.toHaveBeenCalled();
+      expect(
+        screen.queryByRole("region", { name: "Ubah Nominal Review Serum" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("says to try again in the form when the request itself fails, and starts clean when opened again", async () => {
+      actions.correctInvoiceLine.mockRejectedValue(
+        new TypeError("fetch failed"),
+      );
+      render(<Host />);
+
+      await saveWithReason();
+      expect(within(formOf()).getByRole("alert")).toHaveTextContent(
+        "Permintaan tidak dapat diproses. Coba lagi.",
+      );
+      expect(
+        within(formOf()).getByRole("button", { name: "Simpan" }),
+      ).toBeEnabled();
+
+      fireEvent.click(within(formOf()).getByRole("button", { name: "Batal" }));
+      fireEvent.click(screen.getByRole("button", { name: "Ubah Nominal" }));
+      expect(within(formOf()).queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("says why a revert did not go through above the lines, which have no form open", async () => {
+      actions.revertInvoiceLine.mockResolvedValue({
+        ok: false,
+        code: "HTTP_500",
+        message: "Permintaan tidak dapat diproses. Coba lagi.",
+      });
+      render(<Host breakdown={CORRECTED} />);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Kembalikan ke Hitungan Sistem" }),
+      );
+      await act(async () => {
+        fireEvent.click(
+          within(screen.getByRole("alertdialog")).getByRole("button", {
+            name: "Kembalikan",
+          }),
+        );
+      });
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Permintaan tidak dapat diproses. Coba lagi.",
+      );
+      expect(
+        screen.getByRole("button", { name: "Kembalikan ke Hitungan Sistem" }),
+      ).toBeInTheDocument();
+    });
   });
 });
