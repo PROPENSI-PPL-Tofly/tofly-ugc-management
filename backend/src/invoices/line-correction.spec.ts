@@ -10,8 +10,10 @@ import {
   checkLineCorrection,
   checkLinePlatform,
   componentForCreator,
+  correctionActorIds,
   correctLine,
   revertLine,
+  withCorrectionNames,
   type LineKey,
 } from './line-correction.js';
 
@@ -577,5 +579,135 @@ describe('componentForCreator', () => {
     const bonus = snapshot().performanceBonus;
 
     expect(componentForCreator(bonus)).toEqual(bonus);
+  });
+});
+
+// PBI-32 AC 8: Aktivitas names who corrected a line, for the admin and the creator,
+// read live as an adjustment's actorName is, so a snapshot never freezes a name.
+describe('naming who corrected a line', () => {
+  const OTHER = 'admin-2';
+
+  /** The penalty corrected by ADMIN, then reverted and corrected again by OTHER; the bonus untouched. */
+  function correctedTwice(): InvoiceSnapshotDto {
+    const first = correctLine(
+      snapshot(),
+      PENALTY,
+      { amount: 0, reason: 'Hapus dari Penalti' },
+      BY,
+    );
+    const reverted = revertLine(first.snapshot, PENALTY, {
+      actorId: OTHER,
+      at: NOW,
+    });
+    return correctLine(
+      reverted.snapshot,
+      PENALTY,
+      { amount: 5_000, reason: 'Satu hari saja' },
+      { actorId: OTHER, at: NOW },
+    ).snapshot;
+  }
+
+  it('lists every admin id behind a correction or a history entry once', () => {
+    const both = correctLine(
+      correctedTwice(),
+      TIKTOK_BONUS,
+      { amount: 0, reason: 'Hapus dari Bonus' },
+      BY,
+    ).snapshot;
+
+    expect([...correctionActorIds(both)].sort()).toEqual([ADMIN, OTHER]);
+  });
+
+  it('lists no id on a snapshot nobody corrected', () => {
+    expect(correctionActorIds(snapshot())).toEqual([]);
+  });
+
+  it('names the correction and each history entry by the account behind its id', () => {
+    const names = new Map([
+      [ADMIN, 'Rani'],
+      [OTHER, 'Sinta Dewi'],
+    ]);
+
+    const named = withCorrectionNames(correctedTwice(), names);
+
+    const [line] = named.penalty.lines;
+    expect(line.correction).toMatchObject({
+      actorId: OTHER,
+      actorName: 'Sinta Dewi',
+    });
+    expect(line.corrections?.map((entry) => entry.actorName)).toEqual([
+      'Rani',
+      'Sinta Dewi',
+      'Sinta Dewi',
+    ]);
+  });
+
+  it('names an id no account answers for as Admin, never as blank', () => {
+    const named = withCorrectionNames(correctedTwice(), new Map());
+
+    expect(named.penalty.lines[0].correction?.actorName).toBe('Admin');
+    expect(
+      named.penalty.lines[0].corrections?.every(
+        (entry) => entry.actorName === 'Admin',
+      ),
+    ).toBe(true);
+  });
+
+  it('leaves lines nobody corrected, and the rest of the snapshot, as they are', () => {
+    const before = correctedTwice();
+
+    const named = withCorrectionNames(before, new Map([[OTHER, 'Sinta']]));
+
+    expect(named.performanceBonus).toBe(before.performanceBonus);
+    expect(named.fixedRate).toBe(before.fixedRate);
+    expect(named.total).toBe(before.total);
+    expect(before.penalty.lines[0].correction).not.toHaveProperty('actorName');
+  });
+
+  it('names a reverted line by its history only, and keeps its untouched neighbour the same', () => {
+    const corrected = correctLine(
+      snapshot(),
+      TIKTOK_BONUS,
+      { amount: 0, reason: 'Hapus dari Bonus' },
+      BY,
+    ).snapshot;
+    const reverted = revertLine(corrected, TIKTOK_BONUS, BY).snapshot;
+
+    const named = withCorrectionNames(reverted, new Map([[ADMIN, 'Rani']]));
+
+    const [instagram, tiktok] = named.performanceBonus.lines;
+    expect(instagram).toBe(reverted.performanceBonus.lines[0]);
+    expect(tiktok).not.toHaveProperty('correction');
+    expect(tiktok.corrections?.map((entry) => entry.actorName)).toEqual([
+      'Rani',
+      'Rani',
+    ]);
+  });
+
+  // The creator reads who by name (AC 8), still never the admin's id (OWASP A01).
+  it('keeps the name, not the id, in what the creator reads', () => {
+    const named = withCorrectionNames(
+      correctedTwice(),
+      new Map([
+        [ADMIN, 'Rani'],
+        [OTHER, 'Sinta Dewi'],
+      ]),
+    );
+
+    const [line] = componentForCreator(named.penalty).lines;
+
+    expect(line.correction).toEqual({
+      systemAmount: 30_000,
+      reason: 'Satu hari saja',
+      actorName: 'Sinta Dewi',
+      correctedAt: NOW.toISOString(),
+    });
+    expect(line.corrections?.map((entry) => entry.actorName)).toEqual([
+      'Rani',
+      'Sinta Dewi',
+      'Sinta Dewi',
+    ]);
+    expect(JSON.stringify(line)).not.toContain(ADMIN);
+    expect(JSON.stringify(line)).not.toContain(OTHER);
   });
 });

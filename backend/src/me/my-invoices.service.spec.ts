@@ -273,6 +273,54 @@ describe('MyInvoicesService', () => {
     expect(JSON.stringify(item)).not.toContain(ADMIN);
   });
 
+  // PBI-32 AC 8: Aktivitas names who corrected a line for the creator too, by name, never by id.
+  it('keeps the name of the admin who corrected a line, without their id', async () => {
+    const named = {
+      contentId: 'content-late',
+      contentName: 'Review Serum',
+      amount: 0,
+      basis: {},
+      correction: {
+        systemAmount: 30_000,
+        reason: 'Sudah izin telat',
+        actorId: ADMIN,
+        actorName: 'Sinta Dewi',
+        correctedAt: '2026-10-06T03:00:00.000Z',
+      },
+      corrections: [
+        {
+          action: 'corrected' as const,
+          oldAmount: 30_000,
+          newAmount: 0,
+          reason: 'Sudah izin telat',
+          actorId: ADMIN,
+          actorName: 'Sinta Dewi',
+          at: '2026-10-06T03:00:00.000Z',
+        },
+      ],
+    };
+    const penalty = { amount: 0, status: 'calculated' as const, lines: [named] };
+    const frozen = { ...snapshot(), penalty };
+    const { service } = stubs([
+      view('earlier', {
+        invoiceStatus: 'finalized',
+        components: { ...view('earlier').components, penalty },
+        snapshot: frozen,
+      }),
+    ]);
+
+    const [item] = (await service.list(CREATOR, TODAY)).items;
+
+    for (const line of [
+      item.components.penalty.lines[0],
+      item.snapshot?.penalty.lines[0],
+    ]) {
+      expect(line?.correction?.actorName).toBe('Sinta Dewi');
+      expect(line?.corrections?.[0].actorName).toBe('Sinta Dewi');
+    }
+    expect(JSON.stringify(item)).not.toContain(ADMIN);
+  });
+
   it('answers no invoices for a creator with none', async () => {
     const { service } = stubs([]);
 
