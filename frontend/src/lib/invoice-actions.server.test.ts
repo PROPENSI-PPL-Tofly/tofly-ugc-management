@@ -490,7 +490,8 @@ describe("updateInvoiceAdjustment and deleteInvoiceAdjustment", () => {
     ["INVOICE_ALREADY_ACKNOWLEDGED", "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi."],
     ["ADJUSTMENT_NOT_FOUND", "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru."],
   ])("reads a %s refusal in the admin's words", async (code, message) => {
-    vi.mocked(globalThis.fetch).mockResolvedValue(reply(409, { code, message: "server words" }));
+    // A fresh answer per request: a body is read once.
+    vi.mocked(globalThis.fetch).mockImplementation(async () => reply(409, { code, message: "server words" }));
 
     await expect(deleteInvoiceAdjustment(CONTRACT, ADJUSTMENT)).resolves.toEqual({ ok: false, code, message });
     await expect(updateInvoiceAdjustment(CONTRACT, ADJUSTMENT, DRAFT)).resolves.toEqual({ ok: false, code, message });

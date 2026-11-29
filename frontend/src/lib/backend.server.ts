@@ -51,8 +51,8 @@ export async function backendGet(path: string): Promise<Response> {
   });
 }
 
-/** The same request as a POST with a JSON body, for the two invoice actions. */
-export async function backendPost(path: string, body: unknown = {}): Promise<Response> {
+/** A state change with a JSON body: the browser's session and origin go along, never a cache. */
+async function sendJson(method: "POST" | "PATCH", path: string, body: unknown): Promise<Response> {
   const backendUrl = process.env.BACKEND_URL;
 
   if (!backendUrl) {
@@ -61,7 +61,7 @@ export async function backendPost(path: string, body: unknown = {}): Promise<Res
 
   const cookie = await appSessionCookieHeader();
   return fetch(`${withoutTrailingSlash(backendUrl)}${path}`, {
-    method: "POST",
+    method,
     cache: "no-store",
     headers: {
       "content-type": "application/json",
@@ -70,6 +70,16 @@ export async function backendPost(path: string, body: unknown = {}): Promise<Res
     },
     body: JSON.stringify(body),
   });
+}
+
+/** The same request as a POST with a JSON body, for the two invoice actions. */
+export async function backendPost(path: string, body: unknown = {}): Promise<Response> {
+  return sendJson("POST", path, body);
+}
+
+/** The same request as a PATCH with a JSON body, for editing an adjustment (PBI-32, 32.4). */
+export async function backendPatch(path: string, body: unknown): Promise<Response> {
+  return sendJson("PATCH", path, body);
 }
 
 // The same request as a POST with a multipart form, for the payment proof upload. No content

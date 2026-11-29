@@ -151,6 +151,9 @@ export const REFUSAL_MESSAGES = {
     "Bonus performa masih menunggu data. Konfirmasi untuk mengunci bonus yang sudah terukur.",
   CONTRACT_NOT_FOUND: "Invoice tidak ditemukan.",
   INVOICE_NOT_FOUND: "Invoice tidak ditemukan.",
+  // PBI-32 (32.4): editing or deleting an adjustment.
+  INVOICE_ALREADY_ACKNOWLEDGED: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+  ADJUSTMENT_NOT_FOUND: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
 } as const;
 
 /** The admin's words for a refusal code, or null for one this page does not know. */
