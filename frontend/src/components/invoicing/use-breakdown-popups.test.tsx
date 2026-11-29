@@ -41,6 +41,8 @@ vi.mock("@/lib/invoice-breakdown.server", () => ({ loadInvoiceBreakdown: vi.fn()
 vi.mock("@/lib/invoice-actions.server", () => ({
   addInvoiceAdjustment: vi.fn().mockResolvedValue({ ok: true }),
   finalizeInvoice: vi.fn().mockResolvedValue({ ok: true }),
+  updateInvoiceAdjustment: vi.fn().mockResolvedValue({ ok: true }),
+  deleteInvoiceAdjustment: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 function rowOf(creatorId: string, creatorName: string): InvoiceRow {
@@ -585,6 +587,73 @@ describe("useBreakdownPopups after the table is read again", () => {
       expect(within(rincian).getByRole("group", { name: "Total invoice" })).toHaveTextContent("Total Final");
       expect(within(rincian).getByText("Menunggu ack creator.")).toBeInTheDocument();
       expect(within(rincian).getByRole("button", { name: "+ Tambah Penyesuaian" })).toBeInTheDocument();
+    });
+
+    // PBI-32 (32.4): the adjustments of an invoice that can still move carry Ubah and Hapus.
+    describe("an adjustment's own moves", () => {
+      const ADJUSTED: InvoiceRow = {
+        ...RANGGA_ROW,
+        adjustments: [
+          { id: "33333333-3333-4333-8333-333333333333", amount: 200000, reason: "Bonus event", createdAt: "2026-11-12T03:00:00Z" },
+        ],
+      };
+
+      function Adjusted({ row, onMutated }: Readonly<{ row: InvoiceRow; onMutated?: (message: string) => void }>) {
+        const { open, layers } = useBreakdownPopups({ load: answering(), onMutated, rows: [row] });
+        return (
+          <>
+            <button type="button" onClick={() => open("all", row)}>
+              Rincian
+            </button>
+            {layers}
+          </>
+        );
+      }
+
+      async function openAdjustments(row: InvoiceRow, onMutated?: (message: string) => void) {
+        render(<Adjusted row={row} onMutated={onMutated} />);
+        fireEvent.click(screen.getByRole("button", { name: "Rincian" }));
+        fireEvent.click(within(await screen.findByRole("group", { name: "Penyesuaian" })).getByRole("button"));
+      }
+
+      it("offers Ubah and Hapus on each while the invoice is Running or Final", async () => {
+        await openAdjustments(ADJUSTED);
+
+        expect(screen.getByRole("button", { name: "Ubah" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Hapus" })).toBeInTheDocument();
+      });
+
+      // AC 12: after the creator acknowledged, every move is hidden.
+      it.each(["creator_acked", "payment_uploaded", "paid", "cancelled"] as const)(
+        "offers neither on an invoice that is %s",
+        async (invoiceStatus) => {
+          await openAdjustments({ ...ADJUSTED, invoiceStatus });
+
+          expect(screen.queryByRole("button", { name: "Ubah" })).not.toBeInTheDocument();
+          expect(screen.queryByRole("button", { name: "Hapus" })).not.toBeInTheDocument();
+        },
+      );
+
+      it("deletes one once confirmed, keeps the panel open and says so", async () => {
+        const onMutated = vi.fn();
+        await openAdjustments(ADJUSTED, onMutated);
+
+        fireEvent.click(screen.getByRole("button", { name: "Hapus" }));
+        await act(async () => {
+          fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Hapus" }));
+        });
+
+        expect(onMutated).toHaveBeenCalledWith("Penyesuaian dihapus.");
+        expect(screen.getByRole("dialog", { name: "Rincian Invoice" })).toBeInTheDocument();
+      });
+
+      it("offers no move on an adjustment while Tambah Penyesuaian is open", async () => {
+        await openAdjustments(ADJUSTED);
+
+        fireEvent.click(screen.getByRole("button", { name: "+ Tambah Penyesuaian" }));
+
+        expect(screen.queryByRole("button", { name: "Ubah" })).not.toBeInTheDocument();
+      });
     });
 
     it("opens a content from the panel and comes back to the panel when it closes", async () => {
