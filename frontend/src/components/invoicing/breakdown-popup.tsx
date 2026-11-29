@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Modal } from "@/components/ui/modal";
 import { Pill } from "@/components/ui/pill";
 import {
@@ -91,6 +92,21 @@ export function BreakdownLines({
                         <Pill tone="amber">Disesuaikan Admin</Pill>
                         <p className="mt-0.5 text-xs text-muted wrap-anywhere">{`Alasan: ${line.correction.reason}`}</p>
                       </>
+                    ) : null}
+                    {/* PBI-32 (32.3): the admin reads what the system counted and why it changed. */}
+                    {audience === "admin" && line.correction ? (
+                      <span className="mt-0.5 flex items-center gap-1">
+                        <Pill tone="amber">Diubah Admin</Pill>
+                        <InfoTip
+                          label="Tentang koreksi"
+                          text={
+                            <>
+                              <span className="block">{`Hitungan sistem: ${line.correction.systemAmount}`}</span>
+                              <span className="block wrap-anywhere">{`Alasan: ${line.correction.reason}`}</span>
+                            </>
+                          }
+                        />
+                      </span>
                     ) : null}
                   </div>
                   <span className={`whitespace-nowrap tabular-nums ${TONES[line.tone]}`}>
