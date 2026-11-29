@@ -46,3 +46,19 @@ export function validateLineCorrection(
   else if (reason.length > REASON_MAX_LENGTH) errors.reason = REASON_TOO_LONG;
   return errors;
 }
+
+/** What PUT /invoices/:contractId/lines/… takes (32.1): built field by field, never spread. */
+export interface LineCorrectionBody {
+  amount: number;
+  reason: string;
+}
+
+/**
+ * The body of a correction, for a draft validateLineCorrection took. Named field by field so a
+ * caller cannot slip in what stays the server's: the system amount, who and when (OWASP A08).
+ */
+export function lineCorrectionBody(
+  draft: LineCorrectionDraft,
+): LineCorrectionBody {
+  return { amount: Number(draft.amount.trim()), reason: draft.reason.trim() };
+}
