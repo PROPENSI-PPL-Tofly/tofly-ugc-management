@@ -251,6 +251,24 @@ describe("AdjustmentForm, editing one adjustment", () => {
     expect(moves.addInvoiceAdjustment).not.toHaveBeenCalled();
   });
 
+  // AC 12: the creator acknowledged meanwhile, so the API answers 409 and the form stays open.
+  it("keeps the form open with the refusal when the edit is refused", async () => {
+    moves.updateInvoiceAdjustment.mockResolvedValue({
+      ok: false,
+      code: "INVOICE_ALREADY_ACKNOWLEDGED",
+      message: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+    });
+    const onMutated = edit();
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Invoice sudah di-acknowledge creator"),
+    );
+    expect(screen.getByRole("region", { name: "Ubah Penyesuaian" })).toBeInTheDocument();
+    expect(onMutated).not.toHaveBeenCalled();
+  });
+
   it("refuses a zero as adding one does, and sends nothing", () => {
     edit();
     fill("0", "Salah hitung bonus");

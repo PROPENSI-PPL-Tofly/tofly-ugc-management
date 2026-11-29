@@ -394,6 +394,25 @@ describe("finalizeInvoice", () => {
       message: "Permintaan tidak dapat diproses. Coba lagi.",
     });
   });
+  it("passes on the words of a 422 that sent no code, as the admin should read them", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(422, { message: "Data finalize tidak valid", errors: {} }));
+
+    await expect(finalizeInvoice(CONTRACT)).resolves.toMatchObject({
+      ok: false,
+      code: "INVALID",
+      message: "Data finalize tidak valid",
+    });
+  });
+
+  // A frozen invoice whose answer cannot be read is still frozen; it just carries no report.
+  it("reads an accepted Finalize with an unreadable body as done, with no report made up", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(new Response("<html>", { status: 200 }));
+
+    await expect(finalizeInvoice(CONTRACT)).resolves.toEqual({
+      ok: true,
+      report: { lastSync: null, bonusGaps: null },
+    });
+  });
 });
 
 // PBI-32 (32.4): an admin fixes their own adjustment, or takes it out, until the creator
@@ -472,6 +491,17 @@ describe("updateInvoiceAdjustment and deleteInvoiceAdjustment", () => {
       ok: false,
       code: "ADJUSTMENT_NOT_FOUND",
       message: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
+    });
+  });
+
+  it("hands back the field errors of a 422 that sent no words of its own, in plain words", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(422, { errors: { amount: AMOUNT_INVALID } }));
+
+    await expect(updateInvoiceAdjustment(CONTRACT, ADJUSTMENT, DRAFT)).resolves.toEqual({
+      ok: false,
+      code: "INVALID",
+      message: "Permintaan tidak dapat diproses. Coba lagi.",
+      fieldErrors: { amount: AMOUNT_INVALID },
     });
   });
 
