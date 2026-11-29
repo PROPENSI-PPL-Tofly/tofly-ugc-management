@@ -206,6 +206,14 @@ export async function correctInvoiceLine(
   return move(() => backendPut(path, lineCorrectionBody(draft)));
 }
 
+/** "Kembalikan ke Hitungan Sistem" (32.3): the line back at what Finalize froze, once confirmed. */
+export async function revertInvoiceLine(contractId: string, target: LineTarget): Promise<ActionOutcome> {
+  const path = await linePath(contractId, target);
+  if (typeof path !== "string") return path;
+
+  return move(() => backendDelete(path));
+}
+
 /**
  * Freezes a finished invoice: the amounts stop moving with the formula and the content. The
  * server decides whether the contract has really ended and whether anything still waits for
