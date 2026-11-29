@@ -238,3 +238,25 @@ describe("isRawCreatorInvoices", () => {
     expect(isRawCreatorInvoices(body)).toBe(false);
   });
 });
+
+// PBI-32 (32.4): the creator sees every edit and delete of an adjustment too (AC 8), with no admin named.
+describe("toCreatorInvoices with adjustment changes", () => {
+  it("reads them for the creator's Aktivitas", () => {
+    const change = {
+      id: "a1",
+      action: "updated",
+      oldAmount: 200000,
+      newAmount: 150000,
+      reason: "Salah hitung",
+      createdAt: "2026-11-25T03:00:00Z",
+    };
+
+    expect(only({ ...RAW_MY_RUNNING, adjustmentChanges: [change] }).adjustmentChanges).toEqual([
+      { ...change, actorName: null },
+    ]);
+  });
+
+  it("reads none from an answer that sends none", () => {
+    expect(only(RAW_MY_RUNNING).adjustmentChanges).toEqual([]);
+  });
+});

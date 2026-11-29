@@ -241,3 +241,20 @@ describe("adminTotalLabel for an invoice an early end cancelled", () => {
     expect(adminTotalNote("cancelled")).toBeNull();
   });
 });
+
+// PBI-32 (32.4): the admin's Aktivitas tells the adjustments' edits and deletes too (AC 8).
+describe("adminInvoiceView with adjustment changes", () => {
+  it("hands them on from the breakdown", () => {
+    const change = {
+      id: "a1",
+      action: "deleted" as const,
+      oldAmount: 200000,
+      newAmount: null,
+      reason: "Bonus event",
+      actorName: "Rina",
+      createdAt: "2026-11-25T03:00:00Z",
+    };
+
+    expect(adminInvoiceView(ROW, { ...BREAKDOWN, adjustmentChanges: [change] }).adjustmentChanges).toEqual([change]);
+  });
+});
