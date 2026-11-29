@@ -181,6 +181,33 @@ describe("checkProposal", () => {
   });
 });
 
+// As the API counts it: an emoji is one character, though it takes two UTF-16 units.
+describe("checkProposal, counting as the API does", () => {
+  const EMOJI = "😀";
+
+  it("takes emoji exactly at each limit", () => {
+    expect(
+      checkProposal(
+        fields({ name: EMOJI.repeat(100), brief: EMOJI.repeat(1000), notes: EMOJI.repeat(500) }),
+        WINDOW,
+      ),
+    ).toEqual({});
+  });
+
+  it("refuses emoji past each limit", () => {
+    expect(
+      checkProposal(
+        fields({ name: EMOJI.repeat(101), brief: EMOJI.repeat(1001), notes: EMOJI.repeat(501) }),
+        WINDOW,
+      ),
+    ).toEqual({
+      name: "Nama konten maksimal 100 karakter",
+      brief: "Brief maksimal 1.000 karakter",
+      notes: "Catatan maksimal 500 karakter",
+    });
+  });
+});
+
 describe("toProposalBody", () => {
   it("sends the trimmed text, and no notes as null", () => {
     expect(toProposalBody(fields({ name: "  Review  ", brief: " Brief ", notes: "   " }))).toEqual({

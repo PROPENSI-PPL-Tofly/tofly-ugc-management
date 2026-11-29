@@ -29,7 +29,10 @@ describe("loadProposalWindow", () => {
     invoices.mockResolvedValue([running()]);
     buffer.mockResolvedValue(7);
 
-    await expect(loadProposalWindow(TODAY)).resolves.toEqual({ first: "2026-11-23", last: "2026-12-24" });
+    await expect(loadProposalWindow(TODAY)).resolves.toEqual({
+      kind: "open",
+      window: { first: "2026-11-23", last: "2026-12-24" },
+    });
   });
 
   // AC 3: no running contract, no button.
@@ -37,14 +40,28 @@ describe("loadProposalWindow", () => {
     invoices.mockResolvedValue([{ ...running(), status: "paid" }]);
     buffer.mockResolvedValue(5);
 
-    await expect(loadProposalWindow(TODAY)).resolves.toBeNull();
+    await expect(loadProposalWindow(TODAY)).resolves.toEqual({ kind: "closed" });
   });
 
-  // A failed read hides the button rather than taking Task Saya down; the list still loads.
-  it("has no window when the invoices cannot be read", async () => {
+  it("is closed when the running contract has no day left", async () => {
+    invoices.mockResolvedValue([{ ...running(), periodEnd: "2026-11-25" }]);
+    buffer.mockResolvedValue(5);
+
+    await expect(loadProposalWindow(TODAY)).resolves.toEqual({ kind: "closed" });
+  });
+
+  // A failed read is told apart from a "no", so Task Saya can say the button could not load.
+  it("has failed when the invoices cannot be read", async () => {
     invoices.mockRejectedValue(new CreatorInvoicesError(500));
     buffer.mockResolvedValue(5);
 
-    await expect(loadProposalWindow(TODAY)).resolves.toBeNull();
+    await expect(loadProposalWindow(TODAY)).resolves.toEqual({ kind: "failed" });
+  });
+
+  it("has failed when the buffer cannot be read", async () => {
+    invoices.mockResolvedValue([running()]);
+    buffer.mockRejectedValue(new Error("500"));
+
+    await expect(loadProposalWindow(TODAY)).resolves.toEqual({ kind: "failed" });
   });
 });

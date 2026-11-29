@@ -74,6 +74,16 @@ describe("ProposeContent, the form", () => {
     expect(dialog).toHaveTextContent("7/500");
   });
 
+  // As the API counts it, so the counter never shows more than the API will count.
+  it("counts an emoji as one character", () => {
+    const dialog = open();
+    fill(dialog, { name: "😀😀😀", brief: "😀", notes: "😀😀" });
+
+    expect(dialog).toHaveTextContent("3/100");
+    expect(dialog).toHaveTextContent("1/1000");
+    expect(dialog).toHaveTextContent("2/500");
+  });
+
   // AC 2: the picker disables every other day, and the tooltip names the window.
   it("limits the date picker to the window and names it in the tooltip", () => {
     const dialog = open();

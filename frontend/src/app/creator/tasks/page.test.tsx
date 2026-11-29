@@ -19,9 +19,9 @@ vi.mock("@/lib/task-calendar.server", () => ({
   fetchAllMyTasks: vi.fn(),
 }));
 
-// PBI-14 (14.2): no window unless a test gives one, so the other tests see no Ajukan Konten.
+// PBI-14 (14.2): closed unless a test opens it, so the other tests see no Ajukan Konten.
 vi.mock("@/lib/creator-proposal.server", () => ({
-  loadProposalWindow: vi.fn().mockResolvedValue(null),
+  loadProposalWindow: vi.fn().mockResolvedValue({ kind: "closed" }),
 }));
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -543,7 +543,7 @@ describe("Tugas Saya page, Ajukan Konten", () => {
 
   it("offers + Ajukan Konten beside the view toggle when the creator may propose", async () => {
     mockedFetch.mockResolvedValue(answer());
-    proposalWindow.mockResolvedValue({ first: "2026-11-21", last: "2026-12-26" });
+    proposalWindow.mockResolvedValue({ kind: "open", window: { first: "2026-11-21", last: "2026-12-26" } });
 
     await renderPage();
 
@@ -552,21 +552,28 @@ describe("Tugas Saya page, Ajukan Konten", () => {
     expect(proposalWindow).toHaveBeenCalledWith(TODAY);
   });
 
-  it("offers nothing to a creator who may not propose", async () => {
+  it("offers nothing, and names nothing, to a creator who may not propose", async () => {
     mockedFetch.mockResolvedValue(answer());
-    proposalWindow.mockResolvedValue(null);
+    proposalWindow.mockResolvedValue({ kind: "closed" });
 
     await renderPage();
 
     expect(screen.queryByRole("button", { name: "+ Ajukan Konten" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ajukan Konten belum bisa dimuat/)).not.toBeInTheDocument();
   });
 
-  it("still lists the tasks when the button is hidden", async () => {
+  // A read that failed is not a "no": the creator is told the button could not load.
+  it("says Ajukan Konten could not load when its read failed, and still lists the tasks", async () => {
     mockedFetch.mockResolvedValue(answer());
-    proposalWindow.mockResolvedValue(null);
+    proposalWindow.mockResolvedValue({ kind: "failed" });
 
     await renderPage();
 
+    expect(screen.queryByRole("button", { name: "+ Ajukan Konten" })).not.toBeInTheDocument();
+    expect(screen.getByText("Ajukan Konten belum bisa dimuat. Coba muat ulang beberapa saat lagi.")).toHaveAttribute(
+      "role",
+      "status",
+    );
     expect(screen.getByText("Evg_1_RanggaPratama_12102026")).toBeInTheDocument();
   });
 });
