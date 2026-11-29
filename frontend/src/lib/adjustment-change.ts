@@ -67,8 +67,9 @@ function moved(amount: number): string {
 
 /** Each edit and delete as one line of the activity, in the prototype's words. */
 export function adjustmentChangeEvents(changes: readonly AdjustmentChange[] = []): ActivityEntry[] {
-  return changes.map(({ id, action, oldAmount, newAmount, reason, actorName, createdAt }) => {
+  return changes.map(({ id, oldAmount, newAmount, reason, actorName, createdAt }) => {
     const admin = actorName ?? "Admin";
+    // A delete leaves no amount behind (readAdjustmentChanges pairs the two), so it says which.
     const text =
       newAmount === null
         ? `Penyesuaian ${moved(oldAmount)} dihapus · ${admin}`
