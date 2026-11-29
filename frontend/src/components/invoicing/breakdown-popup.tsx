@@ -45,9 +45,15 @@ export interface LineControls {
   locked: boolean;
   /** Why the last move did not go through; null when nothing needs saying. */
   notice: string | null;
-  onEdit: (kind: BreakdownKind, line: BreakdownPopupLine) => void;
-  onRevert: (kind: BreakdownKind, line: BreakdownPopupLine) => void;
+  onEdit: (kind: BreakdownKind, line: CorrectableLine) => void;
+  onRevert: (kind: BreakdownKind, line: CorrectedLine) => void;
 }
+
+/** A line 32.1 can correct: what Ubah Nominal needs is there. */
+export type CorrectableLine = BreakdownPopupLine & Required<Pick<BreakdownPopupLine, "movable">>;
+
+/** A corrected line: it has a system amount to go back to. */
+export type CorrectedLine = CorrectableLine & Required<Pick<BreakdownPopupLine, "correction">>;
 
 const MOVE = "px-2 py-0.5 text-xs";
 
@@ -104,7 +110,7 @@ export function BreakdownLines({
           ) : null}
           <ul className="divide-y divide-dashed divide-rule">
             {view.lines.map((line) => {
-              const { contentId } = line;
+              const { contentId, movable: target, correction } = line;
               const nameId = `${idPrefix}-${line.key}`;
               const editing = controls?.editing?.kind === kind && controls.editing.key === line.key;
 
@@ -149,22 +155,22 @@ export function BreakdownLines({
                           />
                         </span>
                       ) : null}
-                      {movable && line.movable ? (
+                      {movable && target ? (
                         <span className="mt-1 flex flex-wrap gap-1">
                           <Button
                             variant="ghost"
                             className={MOVE}
                             aria-describedby={nameId}
-                            onClick={() => controls.onEdit(kind, line)}
+                            onClick={() => controls.onEdit(kind, { ...line, movable: target })}
                           >
                             Ubah Nominal
                           </Button>
-                          {line.correction ? (
+                          {correction ? (
                             <Button
                               variant="ghost"
                               className={MOVE}
                               aria-describedby={nameId}
-                              onClick={() => controls.onRevert(kind, line)}
+                              onClick={() => controls.onRevert(kind, { ...line, movable: target, correction })}
                             >
                               Kembalikan ke Hitungan Sistem
                             </Button>
