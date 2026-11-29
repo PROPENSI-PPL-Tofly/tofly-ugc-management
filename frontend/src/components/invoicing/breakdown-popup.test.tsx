@@ -331,4 +331,27 @@ describe("BreakdownLines, a corrected line", () => {
 
     expect(screen.queryByText("Disesuaikan Admin")).not.toBeInTheDocument();
   });
+
+  // PBI-32 (32.3): the admin's own label, with what the system counted and why it was changed.
+  it("labels it Diubah Admin for the admin, the system amount and the reason in its tooltip", () => {
+    render(<BreakdownLines kind="penalty" breakdown={CORRECTED} onOpenContent={vi.fn()} />);
+
+    const line = screen.getByRole("listitem");
+    expect(within(line).getByText("Diubah Admin")).toBeInTheDocument();
+    const about = within(line).getByRole("button", { name: "Tentang koreksi" });
+    expect(about).toHaveAccessibleDescription("Hitungan sistem: Rp150.000Alasan: Telat karena server down");
+    expect(within(line).getByRole("tooltip")).toHaveTextContent(
+      "Hitungan sistem: Rp150.000Alasan: Telat karena server down",
+    );
+  });
+
+  it("labels neither a line at its system amount nor the creator's line Diubah Admin", () => {
+    const { unmount } = render(<BreakdownLines kind="penalty" breakdown={BREAKDOWN} onOpenContent={vi.fn()} />);
+    expect(screen.queryByText("Diubah Admin")).not.toBeInTheDocument();
+    unmount();
+
+    render(<BreakdownLines kind="penalty" breakdown={CORRECTED} onOpenContent={vi.fn()} audience="creator" />);
+    expect(screen.queryByText("Diubah Admin")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tentang koreksi" })).not.toBeInTheDocument();
+  });
 });
