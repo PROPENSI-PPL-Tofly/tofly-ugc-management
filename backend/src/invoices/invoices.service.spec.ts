@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { InvoiceSnapshotDto } from './dto/invoice-list.dto.js';
+import { INVOICE_LEDGER_REPOSITORY } from './invoice-ledger.repository.js';
 import { INVOICE_ROSTER_REPOSITORY } from './invoice-roster.repository.js';
 import type { InvoiceCreatorRow } from './invoice-rows.js';
 import { FORMULA, TODAY, day } from './invoice-test-data.js';
@@ -11,6 +12,7 @@ import {
   PaymentProofService,
   type PaymentProofReader,
 } from './payment-proof.service.js';
+import { PrismaInvoiceLedgerRepository } from './prisma-invoice-ledger.repository.js';
 import { PrismaInvoiceRosterRepository } from './prisma-invoice-roster.repository.js';
 import { RATE_FORMULA_SOURCE } from './rate-formula.js';
 
@@ -106,6 +108,11 @@ describe('InvoicesService', () => {
         {
           provide: INVOICE_ROSTER_REPOSITORY,
           useClass: PrismaInvoiceRosterRepository,
+        },
+        // Likewise the saved invoices and adjustments: the real repository on the stubbed tables.
+        {
+          provide: INVOICE_LEDGER_REPOSITORY,
+          useClass: PrismaInvoiceLedgerRepository,
         },
         { provide: RATE_FORMULA_SOURCE, useValue: formulas },
         { provide: INVOICE_STATUS_SOURCE, useValue: statuses },
@@ -1760,29 +1767,26 @@ describe('InvoicesService', () => {
   });
 });
 
-// The listing depends on the InvoiceRosterRepository port, not on the tables behind it: a
-// stand-in repository is enough to list and calculate invoices.
-describe('InvoicesService on a stand-in roster repository', () => {
-  it('lists from what the repository answers, without querying content itself', async () => {
-    // Arrange
+// The service depends on the repository ports, not on the tables behind them: it builds with no
+// database client at all, and stand-in repositories are enough to list and answer invoices.
+describe('InvoicesService on stand-in repositories', () => {
+  async function build() {
     const roster = {
       creators: vi.fn().mockResolvedValue([row()]),
+      creator: vi.fn().mockResolvedValue(row()),
       contentsOf: vi.fn().mockResolvedValue(new Map()),
     };
-    const prisma = {
-      creators: { findMany: vi.fn(), findUnique: vi.fn() },
-      contents: { findMany: vi.fn() },
-      invoices: { findMany: vi.fn().mockResolvedValue([]) },
-      invoice_adjustments: {
-        findMany: vi.fn().mockResolvedValue([]),
-        groupBy: vi.fn().mockResolvedValue([]),
-      },
+    const ledger = {
+      lifecycleOf: vi.fn().mockResolvedValue([]),
+      listingsOf: vi.fn().mockResolvedValue([]),
+      adjustmentTotalsOf: vi.fn().mockResolvedValue(new Map()),
+      adjustmentsOf: vi.fn().mockResolvedValue([]),
     };
     const module = await Test.createTestingModule({
       providers: [
         InvoicesService,
-        { provide: PrismaService, useValue: prisma },
         { provide: INVOICE_ROSTER_REPOSITORY, useValue: roster },
+        { provide: INVOICE_LEDGER_REPOSITORY, useValue: ledger },
         {
           provide: RATE_FORMULA_SOURCE,
           useValue: { current: vi.fn().mockResolvedValue(FORMULA) },
@@ -1801,7 +1805,13 @@ describe('InvoicesService on a stand-in roster repository', () => {
         },
       ],
     }).compile();
-    const service = module.get(InvoicesService);
+
+    return { service: module.get(InvoicesService), roster, ledger };
+  }
+
+  it('lists from what the roster answers, without querying content itself', async () => {
+    // Arrange
+    const { service, roster } = await build();
     const filters = { q: 'rangga' };
 
     // Act
@@ -1814,10 +1824,58 @@ describe('InvoicesService on a stand-in roster repository', () => {
     // Assert
     expect(roster.creators).toHaveBeenCalledExactlyOnceWith(filters);
     expect(roster.contentsOf).toHaveBeenCalledExactlyOnceWith(['contract-1']);
-    expect(prisma.creators.findMany).not.toHaveBeenCalled();
-    expect(prisma.contents.findMany).not.toHaveBeenCalled();
     expect(result.items.map((item) => item.creatorName)).toEqual([
       'Rangga Pratama',
     ]);
+  });
+
+  it("answers a creator's invoices from the roster's creator and the ledger's saved invoices", async () => {
+    // Arrange
+    const { service, roster, ledger } = await build();
+
+    // Act
+    const invoices = await service.forCreator('creator-1', TODAY);
+
+    // Assert
+    expect(roster.creator).toHaveBeenCalledExactlyOnceWith('creator-1');
+    expect(ledger.lifecycleOf).toHaveBeenCalledExactlyOnceWith(['contract-1']);
+    expect(invoices).toHaveLength(1);
+  });
+
+  it('answers null for a creator the roster does not know, reading nothing else', async () => {
+    // Arrange
+    const { service, roster, ledger } = await build();
+    roster.creator.mockResolvedValue(null);
+
+    // Act
+    const detail = await service.detail('nobody', TODAY);
+
+    // Assert
+    expect(detail).toBeNull();
+    expect(roster.contentsOf).not.toHaveBeenCalled();
+    expect(ledger.lifecycleOf).not.toHaveBeenCalled();
+  });
+
+  it('reads the page’s adjustments through the ledger, once, for the invoices that have a saved one', async () => {
+    // Arrange
+    const { service, ledger } = await build();
+    ledger.listingsOf.mockResolvedValue([
+      {
+        id: 'invoice-1',
+        contract_id: 'contract-1',
+        snapshot: null,
+        acknowledged_at: null,
+        paid_at: null,
+      },
+    ]);
+
+    // Act
+    await service.list({ page: 1, pageSize: 10 }, TODAY);
+
+    // Assert
+    expect(ledger.adjustmentTotalsOf).toHaveBeenCalledExactlyOnceWith([
+      'invoice-1',
+    ]);
+    expect(ledger.adjustmentsOf).toHaveBeenCalledExactlyOnceWith(['invoice-1']);
   });
 });

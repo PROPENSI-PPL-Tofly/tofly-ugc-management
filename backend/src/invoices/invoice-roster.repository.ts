@@ -10,6 +10,8 @@ import type { InvoiceContentRow, InvoiceCreatorRow } from './invoice-rows.js';
 export interface InvoiceRosterRepository {
   /** Every creator with a contract the filters' contract-end range admits, in name order. */
   creators(filters: InvoiceFilters): Promise<InvoiceCreatorRow[]>;
+  /** One creator with their contracts, or null when there is none by that id. */
+  creator(creatorId: string): Promise<InvoiceCreatorRow | null>;
   /** Each requested contract's content with its links, in deadline order. */
   contentsOf(contractIds: string[]): Promise<Map<string, InvoiceContentRow[]>>;
 }

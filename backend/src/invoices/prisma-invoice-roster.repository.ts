@@ -52,6 +52,13 @@ export class PrismaInvoiceRosterRepository implements InvoiceRosterRepository {
     });
   }
 
+  creator(creatorId: string): Promise<InvoiceCreatorRow | null> {
+    return this.prisma.creators.findUnique({
+      where: { id: creatorId },
+      select: INVOICE_SELECT,
+    });
+  }
+
   async contentsOf(
     contractIds: string[],
   ): Promise<Map<string, InvoiceContentRow[]>> {
