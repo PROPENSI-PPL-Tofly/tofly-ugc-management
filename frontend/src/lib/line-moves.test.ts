@@ -1,6 +1,7 @@
 import {
   correctMove,
   removeMove,
+  revertMove,
   type LineMoveReceiver,
   type MovableLine,
 } from "./line-moves";
@@ -80,4 +81,27 @@ describe("removeMove", () => {
       );
     },
   );
+});
+
+describe("revertMove", () => {
+  it("asks first, in the prototype's words, and runs only when run", async () => {
+    const actions = receiver();
+    const move = revertMove(actions, CONTRACT, LINE);
+
+    expect(move.confirm).toStrictEqual({
+      title: "Kembalikan ke hitungan sistem?",
+      message: '"Review Serum" kembali ke Rp150.000.',
+      confirmLabel: "Kembalikan",
+    });
+    expect(move.done).toBe("Nominal dikembalikan ke hitungan sistem.");
+    // Built and held while the dialog asks: nothing is sent until the admin confirms.
+    expect(actions.revert).not.toHaveBeenCalled();
+
+    await move.run();
+    expect(actions.revert).toHaveBeenCalledExactlyOnceWith(
+      CONTRACT,
+      LINE.target,
+    );
+    expect(actions.correct).not.toHaveBeenCalled();
+  });
 });
