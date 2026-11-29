@@ -68,13 +68,20 @@ export function useLineCorrections({
     move: LineMove;
     confirm: LineMoveConfirm;
   } | null>(null);
+  // True while a move is on its way: nothing else is offered, so one press sends one request.
+  const [busy, setBusy] = useState(false);
 
   // The invoker: any move runs the same way, whichever one it is.
   async function run(move: LineMove) {
-    const outcome = await move.run();
-    if (outcome.ok) {
-      setOpen(null);
-      onMutated(move.done);
+    setBusy(true);
+    try {
+      const outcome = await move.run();
+      if (outcome.ok) {
+        setOpen(null);
+        onMutated(move.done);
+      }
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -98,7 +105,7 @@ export function useLineCorrections({
           formatRupiah(open.line.movable.amount)
         }
         start={open.line.movable}
-        busy={false}
+        busy={busy}
         refusal={null}
         errors={{}}
         onCancel={() => setOpen(null)}
@@ -110,7 +117,7 @@ export function useLineCorrections({
         }
       />
     ) : null,
-    locked: false,
+    locked: busy,
     notice: null,
     onEdit: (kind, line) => setOpen({ kind, line }),
     onRevert: (_kind, line) =>
