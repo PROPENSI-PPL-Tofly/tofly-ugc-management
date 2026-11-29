@@ -31,10 +31,14 @@ interface OpenLine {
 /** What a failed request says, when there is no answer to read. */
 const FAILED = "Permintaan tidak dapat diproses. Coba lagi.";
 
-/** The commands' receiver: the server actions that send each move to 32.1. */
+/**
+ * The commands' receiver: the server actions that send each move to 32.1. Each is read when a
+ * move runs, not when this module loads, as the panel's other moves read theirs.
+ */
 const RECEIVER: LineMoveReceiver = {
-  correct: correctInvoiceLine,
-  revert: revertInvoiceLine,
+  correct: (contractId, target, draft) =>
+    correctInvoiceLine(contractId, target, draft),
+  revert: (contractId, target) => revertInvoiceLine(contractId, target),
 };
 
 /** A line as the commands name it: where it goes, what it is called and what Finalize froze. */
