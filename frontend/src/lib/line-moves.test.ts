@@ -1,5 +1,6 @@
 import {
   correctMove,
+  removeMove,
   type LineMoveReceiver,
   type MovableLine,
 } from "./line-moves";
@@ -38,4 +39,45 @@ describe("correctMove", () => {
     );
     expect(actions.revert).not.toHaveBeenCalled();
   });
+});
+
+describe("removeMove", () => {
+  // Hapus dari Penalti / Hapus dari Bonus saves 0 at once, as the prototype does (AC 2).
+  it.each([
+    [LINE, "Baris dihapus dari penalti."],
+    [
+      {
+        ...LINE,
+        target: {
+          component: "bonus",
+          contentId: LINE.target.contentId,
+          platform: "instagram",
+        },
+      } satisfies MovableLine,
+      "Baris dihapus dari bonus.",
+    ],
+  ])(
+    "runs at once and corrects %j to 0 with its reason, toasting %s",
+    async (line, toast) => {
+      const actions = receiver();
+      const move = removeMove(
+        actions,
+        CONTRACT,
+        line,
+        "Konten dibatalkan brand",
+      );
+
+      expect(move.confirm).toBeNull();
+      expect(move.done).toBe(toast);
+      await move.run();
+      expect(actions.correct).toHaveBeenCalledExactlyOnceWith(
+        CONTRACT,
+        line.target,
+        {
+          amount: "0",
+          reason: "Konten dibatalkan brand",
+        },
+      );
+    },
+  );
 });
