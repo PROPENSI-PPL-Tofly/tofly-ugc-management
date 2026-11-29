@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { LineCorrectionForm } from "./line-correction-form";
 
 type Props = Parameters<typeof LineCorrectionForm>[0];
@@ -52,5 +52,44 @@ describe("LineCorrectionForm", () => {
     expect(
       within(form).getByRole("button", { name: "Simpan" }),
     ).toBeInTheDocument();
+  });
+
+  it("checks the draft on Simpan and says each mistake under its field, sending nothing", () => {
+    const { form, props } = renderForm();
+    fireEvent.change(
+      within(form).getByRole("textbox", { name: "Nominal Baru (Rp)" }),
+      {
+        target: { value: "50.000" },
+      },
+    );
+    fireEvent.click(within(form).getByRole("button", { name: "Simpan" }));
+
+    expect(
+      within(form).getByText("Nominal harus angka bulat, 0 atau lebih"),
+    ).toBeInTheDocument();
+    expect(within(form).getByText("Alasan wajib diisi")).toBeInTheDocument();
+    expect(props.onSave).not.toHaveBeenCalled();
+  });
+
+  it("hands a draft that passes to the host on Simpan, as typed", () => {
+    const { form, props } = renderForm();
+    fireEvent.change(
+      within(form).getByRole("textbox", { name: "Nominal Baru (Rp)" }),
+      {
+        target: { value: "75000" },
+      },
+    );
+    fireEvent.change(within(form).getByRole("textbox", { name: "Alasan" }), {
+      target: { value: "Brief berubah 😀😀" },
+    });
+    // Two emoji are two characters, as 32.1 counts them, not the four UTF-16 units .length says.
+    expect(within(form).getByText(/^16\/500/)).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Simpan" }));
+
+    expect(props.onSave).toHaveBeenCalledExactlyOnceWith({
+      amount: "75000",
+      reason: "Brief berubah 😀😀",
+    });
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
   });
 });
