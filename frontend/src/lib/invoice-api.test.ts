@@ -788,3 +788,44 @@ describe("toInvoiceBreakdown with adjustment changes", () => {
     ]);
   });
 });
+
+// PBI-32 (32.1 sends it, 32.4 reads it): a penalty or bonus line an admin corrected keeps what
+// Finalize froze and why it changed, for the creator's "Disesuaikan Admin" (AC 3, 10).
+describe("toInvoiceBreakdown with corrected lines", () => {
+  const CORRECTION = { systemAmount: 150000, reason: "Telat karena server down", correctedAt: "2026-11-25T03:00:00Z" };
+
+  function corrected(correction: unknown) {
+    const { penalty, performanceBonus } = RAW_RANGGA_DETAIL.components;
+    return toInvoiceBreakdown({
+      ...RAW_RANGGA_DETAIL,
+      components: {
+        ...RAW_RANGGA_DETAIL.components,
+        penalty: { ...penalty, lines: [{ ...penalty.lines[0], amount: 0, correction }] },
+        performanceBonus: { ...performanceBonus, lines: [{ ...performanceBonus.lines[0], correction }] },
+      },
+    });
+  }
+
+  it("keeps the correction on a penalty line and a bonus line, and the amount that stands now", () => {
+    const breakdown = corrected({ ...CORRECTION, actorId: "admin-1" });
+
+    expect(breakdown.penalty.lines[0]).toMatchObject({ amount: 0, correction: CORRECTION });
+    expect(breakdown.bonus.lines[0]).toMatchObject({ correction: CORRECTION });
+  });
+
+  it("drops what the reader does not need, such as the admin's id", () => {
+    expect(corrected({ ...CORRECTION, actorId: "admin-1" }).penalty.lines[0].correction).toEqual(CORRECTION);
+  });
+
+  it("reads a line at its system amount as not corrected", () => {
+    expect(toInvoiceBreakdown(RAW_RANGGA_DETAIL).penalty.lines[0]).not.toHaveProperty("correction");
+  });
+
+  // A broken correction costs its label, not the page.
+  it.each([null, "x", {}, { ...CORRECTION, systemAmount: "150000" }, { ...CORRECTION, reason: 3 }, { ...CORRECTION, correctedAt: "nanti" }])(
+    "reads no correction from %j",
+    (correction) => {
+      expect(corrected(correction).penalty.lines[0]).not.toHaveProperty("correction");
+    },
+  );
+});

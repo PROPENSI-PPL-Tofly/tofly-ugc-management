@@ -611,3 +611,65 @@ describe("breakdownPopup", () => {
     });
   });
 });
+
+// PBI-32 (32.4): a corrected line says why, for the creator's Rincian (AC 10).
+describe("breakdownPopup, a corrected line", () => {
+  const CORRECTION = { systemAmount: 150000, reason: "Telat karena server down", correctedAt: "2026-11-25T03:00:00Z" };
+
+  it("carries the reason and the frozen system amount of a corrected penalty line", () => {
+    const view = breakdownPopup(
+      "penalty",
+      breakdown({
+        penalty: {
+          lines: [
+            { contentId: "c-1", name: "Cara lacak paket", daysLate: 5, chargedDays: 3, ratePerDay: 50000, amount: 0, ongoing: false, correction: CORRECTION },
+          ],
+          total: 0,
+        },
+      }),
+    );
+
+    expect(view.lines[0].correction).toEqual({ reason: "Telat karena server down", systemAmount: "Rp150.000" });
+  });
+
+  it("carries the correction of a corrected bonus line too", () => {
+    const view = breakdownPopup(
+      "bonus",
+      breakdown({
+        bonus: {
+          ...EMPTY_BREAKDOWN.bonus,
+          lines: [
+            {
+              kind: "performance",
+              contentId: "c-2",
+              name: "Unboxing",
+              platform: "tiktok",
+              metric: "likes",
+              value: 1200,
+              tier: 1,
+              amount: 25000,
+              correction: { ...CORRECTION, systemAmount: 50000 },
+            },
+          ],
+          total: 25000,
+        },
+      }),
+    );
+
+    expect(view.lines[0].correction).toEqual({ reason: "Telat karena server down", systemAmount: "Rp50.000" });
+  });
+
+  it("leaves a line at its system amount without one", () => {
+    const view = breakdownPopup(
+      "penalty",
+      breakdown({
+        penalty: {
+          lines: [{ contentId: "c-1", name: "Cara lacak paket", daysLate: 5, chargedDays: 3, ratePerDay: 50000, amount: 150000, ongoing: false }],
+          total: 150000,
+        },
+      }),
+    );
+
+    expect(view.lines[0]).not.toHaveProperty("correction");
+  });
+});
