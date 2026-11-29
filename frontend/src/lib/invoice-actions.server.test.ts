@@ -1,4 +1,5 @@
 import { AMOUNT_INVALID, REASON_EMPTY } from "./invoice-adjustment";
+import type { LineTarget } from "./line-correction";
 
 const { sessionCookies, incoming } = vi.hoisted(() => ({
   sessionCookies: [] as { name: string; value: string }[],
@@ -573,5 +574,31 @@ describe("correctInvoiceLine", () => {
       `http://localhost:3001/invoices/${CONTRACT}/lines/performance-bonus/${CONTENT}/tiktok`,
       expect.objectContaining({ method: "PUT" }),
     );
+  });
+
+  // OWASP A01:2025: the target comes from the browser, so nothing in it may climb out of its path
+  // or name a line 32.1 has no route for.
+  it.each([
+    ["a content id that climbs", { component: "penalty", contentId: "../../finalize" }],
+    ["a platform the app does not have", { component: "bonus", contentId: CONTENT, platform: "youtube" }],
+    ["a platform that climbs", { component: "bonus", contentId: CONTENT, platform: "tiktok/../../x" }],
+    ["a part that has no correctable lines", { component: "fixedRate", contentId: CONTENT }],
+  ])("refuses %s as a missing line, without asking the API", async (_which, target) => {
+    await expect(correctInvoiceLine(CONTRACT, target as LineTarget, CORRECTION)).resolves.toEqual({
+      ok: false,
+      code: "INVOICE_LINE_NOT_FOUND",
+      message: "Baris invoice tidak ditemukan.",
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // OWASP A01:2025: the invoice's own guards come first, as for every invoice move.
+  it("refuses anyone but an admin, and an invoice id the API would never take, without asking", async () => {
+    await expect(correctInvoiceLine("../creators", PENALTY, CORRECTION)).resolves.toMatchObject({
+      code: "INVOICE_NOT_FOUND",
+    });
+    asRole("creator");
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toMatchObject({ code: "FORBIDDEN" });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });
