@@ -40,6 +40,14 @@ export const AUDIT_ACTIONS = {
     category: 'invoice_pembayaran',
     targetType: 'invoice',
   },
+  invoice_adjustment_updated: {
+    category: 'invoice_pembayaran',
+    targetType: 'invoice',
+  },
+  invoice_adjustment_deleted: {
+    category: 'invoice_pembayaran',
+    targetType: 'invoice',
+  },
   invoice_acknowledged: {
     category: 'invoice_pembayaran',
     targetType: 'invoice',

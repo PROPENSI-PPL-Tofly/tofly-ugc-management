@@ -96,7 +96,10 @@ type SelectedContractRow = SelectedCreatorRow['contracts'][number];
  * A contract as an invoice reads it. Only the lists read the early end (PBI-37), to show it; a
  * write such as Finalize calculates without it, so its row may leave the column out.
  */
-export type InvoiceContractRow = Omit<SelectedContractRow, 'original_end_date'> &
+export type InvoiceContractRow = Omit<
+  SelectedContractRow,
+  'original_end_date'
+> &
   Partial<Pick<SelectedContractRow, 'original_end_date'>>;
 
 export type InvoiceCreatorRow = Omit<SelectedCreatorRow, 'contracts'> & {
@@ -219,8 +222,7 @@ export function listedContracts(
   const ended = row.contracts.filter(
     (contract) =>
       contract.id !== current.id &&
-      invoiceContractStatus(contract, today) ===
-        'expired',
+      invoiceContractStatus(contract, today) === 'expired',
   );
 
   return [current, ...ended];
@@ -233,9 +235,8 @@ export function periodNumber(
 ): number {
   return (
     1 +
-    row.contracts.filter(
-      (other) => other.start_date < contractRow.start_date,
-    ).length
+    row.contracts.filter((other) => other.start_date < contractRow.start_date)
+      .length
   );
 }
 
@@ -445,11 +446,11 @@ export function toInvoiceItem(
   const breakdown = snapshot
     ? null
     : calculateInvoice({
-      contract,
-      contents: contents.map(toInvoiceContent),
-      formula,
-      today,
-    });
+        contract,
+        contents: contents.map(toInvoiceContent),
+        formula,
+        today,
+      });
 
   const totals =
     snapshot ??
@@ -474,11 +475,11 @@ export function toInvoiceItem(
     },
     components: snapshot
       ? {
-        fixedRate: snapshot.fixedRate,
-        additionalContent: snapshot.additionalContent,
-        performanceBonus: snapshot.performanceBonus,
-        penalty: snapshot.penalty,
-      }
+          fixedRate: snapshot.fixedRate,
+          additionalContent: snapshot.additionalContent,
+          performanceBonus: snapshot.performanceBonus,
+          penalty: snapshot.penalty,
+        }
       : breakdown!.components,
     rawTotal: totals.rawTotal,
     total: totals.total,

@@ -139,6 +139,7 @@ describe('InvoiceCommandService', () => {
         actorId: 'admin-1',
         createdAt: '2026-09-10T02:00:00.000Z',
         invoiceStatus: 'accruing',
+        version: 7,
       });
       expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
         isolationLevel: 'ReadCommitted',
@@ -364,6 +365,7 @@ describe('InvoiceCommandService', () => {
       prisma.invoices.upsert.mockResolvedValue({
         id: 'invoice-1',
         status: 'running',
+        version: 0,
       });
       prisma.invoice_adjustments.findMany.mockResolvedValue([
         adjustmentRow('adj-1', '25000'),
@@ -441,9 +443,10 @@ describe('InvoiceCommandService', () => {
         expect.objectContaining({ where: { invoice_id: 'invoice-1' } }),
       );
       expect(prisma.invoices.updateMany).toHaveBeenCalledWith({
-        where: { id: 'invoice-1', status: 'running' },
+        where: { id: 'invoice-1', status: 'running', version: 0 },
         data: {
           status: 'finalized',
+          version: 1,
           snapshot: result.snapshot,
           finalized_at: new Date(result.snapshot.finalizedAt),
           // Who finalized, from the session (13.1: every move keeps its actor).

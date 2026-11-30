@@ -30,14 +30,20 @@ describe('checkAcknowledgeRequest', () => {
   });
 
   // OWASP Top 10:2025 A05 (Injection): only a whole number the column can hold.
-  it.each([-1, 1.5, '3', null, Number.NaN, Number.POSITIVE_INFINITY, 2_147_483_648, {}])(
-    'refuses %j as the version',
-    (version) => {
-      expect(errorsFor({ version })).toEqual({
-        version: 'Versi invoice harus bilangan bulat 0 atau lebih',
-      });
-    },
-  );
+  it.each([
+    -1,
+    1.5,
+    '3',
+    null,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    2_147_483_648,
+    {},
+  ])('refuses %j as the version', (version) => {
+    expect(errorsFor({ version })).toEqual({
+      version: 'Versi invoice harus bilangan bulat 0 atau lebih',
+    });
+  });
 
   it.each([null, [], 'version=1', 3])('refuses %j as the body', (body) => {
     expect(errorsFor(body)).toEqual({ body: 'Data konfirmasi tidak valid' });
