@@ -47,7 +47,7 @@ describe("MyTaskTabBar", () => {
     });
     render(<MyTaskTabBar active="all" counts={COUNTS} />);
 
-    fireEvent.click(screen.getByRole("tab", { name: /^Perlu\ Dikerjakan4/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Perlu\ Dikerjakan, 4/ }));
 
     expect(replace).toHaveBeenCalledWith(
       "/creator/tasks?tab=action&q=serum&type=specific&period=month",

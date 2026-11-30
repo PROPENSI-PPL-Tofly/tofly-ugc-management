@@ -31,7 +31,7 @@ describe("ContentPlanTabBar", () => {
     });
     render(<ContentPlanTabBar active="all" counts={COUNTS} />);
 
-    fireEvent.click(screen.getByRole("tab", { name: /^Menunggu\ Kreator12/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Menunggu\ Kreator, 12/ }));
 
     expect(replace).toHaveBeenCalledWith(
       "/admin/content-plan?tab=waiting&q=salsa&creator=id-1",
