@@ -312,20 +312,52 @@ export function adjustedTotals(
   };
 }
 
-/** A frozen snapshot with one more adjustment: its list and its totals, nothing else. */
-export function withAdjustment<T extends AdjustableSnapshot>(
+/**
+ * A frozen snapshot whose adjustment list `change` rewrote: the list and the totals move, nothing
+ * else. What the adjustments added is taken out first, so the calculated part, line corrections
+ * included, stays exactly what it was.
+ */
+function withAdjustments<T extends AdjustableSnapshot>(
   snapshot: T,
-  adjustment: InvoiceAdjustmentDto,
+  change: (list: readonly InvoiceAdjustmentDto[]) => InvoiceAdjustmentDto[],
 ): T {
   const calculated = new Prisma.Decimal(snapshot.rawTotal).minus(
     sumAdjustments(snapshot.adjustments),
   );
-  const adjustments = [...snapshot.adjustments, adjustment];
+  const adjustments = change(snapshot.adjustments);
   return {
     ...snapshot,
     adjustments,
     ...adjustedTotals(calculated.toNumber(), sumAdjustments(adjustments)),
   };
+}
+
+/** A frozen snapshot with one more adjustment. */
+export function withAdjustment<T extends AdjustableSnapshot>(
+  snapshot: T,
+  adjustment: InvoiceAdjustmentDto,
+): T {
+  return withAdjustments(snapshot, (list) => [...list, adjustment]);
+}
+
+/** A frozen snapshot with one adjustment edited where it stands (PBI-32, 32.2). */
+export function withReplacedAdjustment<T extends AdjustableSnapshot>(
+  snapshot: T,
+  adjustment: InvoiceAdjustmentDto,
+): T {
+  return withAdjustments(snapshot, (list) =>
+    list.map((kept) => (kept.id === adjustment.id ? adjustment : kept)),
+  );
+}
+
+/** A frozen snapshot with one adjustment deleted (PBI-32, 32.2). */
+export function withoutAdjustment<T extends AdjustableSnapshot>(
+  snapshot: T,
+  adjustmentId: string,
+): T {
+  return withAdjustments(snapshot, (list) =>
+    list.filter((kept) => kept.id !== adjustmentId),
+  );
 }
 
 const SNAPSHOT_COMPONENTS = [
