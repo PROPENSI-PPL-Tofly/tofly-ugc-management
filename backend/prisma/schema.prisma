@@ -261,6 +261,7 @@ model users {
   content_links          content_links[]
   content_links_manual   content_links[]          @relation("content_links_manual_by")
   invoice_adjustments    invoice_adjustments[]
+  invoice_adjustment_changes invoice_adjustment_changes[]
   invoice_comments       invoice_comments[]
   invoice_payment_proofs invoice_payment_proofs[]
   invoice_rate_changes   invoice_rate_changes[]
@@ -336,6 +337,8 @@ model invoices {
   invoice_number  String?                 @unique(map: "invoices_invoice_number_key")
   /// TOF-RCP-YYYYMM-NNN, given when the creator confirms the payment (PBI-31); null before.
   receipt_number  String?                 @unique(map: "invoices_receipt_number_key")
+  /// PBI-32: moves by one with every change to what the invoice pays; the acknowledgement names it.
+  version         Int                     @default(0)
   contracts       contracts               @relation(fields: [contract_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   finalizer       users?                  @relation("invoices_finalized_by", fields: [finalized_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   acknowledger    users?                  @relation("invoices_acknowledged_by", fields: [acknowledged_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -343,6 +346,7 @@ model invoices {
   canceller       users?                  @relation("invoices_cancelled_by", fields: [cancelled_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   adjustments     invoice_adjustments[]
   rate_changes    invoice_rate_changes[]
+  adjustment_changes invoice_adjustment_changes[]
   comments        invoice_comments[]
   payment_proof   invoice_payment_proofs?
 
@@ -425,6 +429,28 @@ model invoice_rate_changes {
 
   @@index([invoice_id, created_at, id], map: "invoice_rate_changes_invoice_created_idx")
   @@index([actor_user_id], map: "invoice_rate_changes_actor_user_idx")
+}
+
+/// Every edit and delete of an adjustment (PBI-32, 32.2), for "Aktivitas". adjustment_id has no
+/// relation: a deleted adjustment's row is gone, its history stays.
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model invoice_adjustment_changes {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invoice_id    String   @db.Uuid
+  adjustment_id String   @db.Uuid
+  /// 'updated' or 'deleted'.
+  action        String
+  old_amount    Decimal  @db.Decimal
+  /// Null once the adjustment was deleted.
+  new_amount    Decimal? @db.Decimal
+  reason        String   @db.VarChar(500)
+  actor_user_id String   @db.Uuid
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  invoices      invoices @relation(fields: [invoice_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users         users    @relation(fields: [actor_user_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([invoice_id, created_at, id], map: "invoice_adjustment_changes_invoice_created_idx")
+  @@index([actor_user_id], map: "invoice_adjustment_changes_actor_user_idx")
 }
 
 /// The one Atur Formula Rate row (PBI-8); its id can only be true.
