@@ -14,8 +14,8 @@ function errorsFor(body: unknown): Record<string, string> {
   return expect.unreachable('the adjustment must be rejected');
 }
 
-const AMOUNT_ERROR = 'Jumlah harus angka bulat dan bukan nol';
-const AMOUNT_TOO_LARGE = 'Jumlah maksimal Rp10.000.000 per penyesuaian';
+const AMOUNT_ERROR = 'Nominal harus angka bulat dan bukan nol';
+const AMOUNT_TOO_LARGE = 'Nominal maksimal Rp10.000.000 per penyesuaian';
 
 describe('checkManualAdjustment', () => {
   it.each([25_000, -75_000, 1, -1, 10_000_000, -10_000_000])(
