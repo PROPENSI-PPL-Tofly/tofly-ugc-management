@@ -85,7 +85,8 @@ function row(
     quota: creator.contract!.quota,
     onTimeRate: resolved.length === 0 ? null : (onTime / resolved.length) * 100,
     views,
-    costPer1000Views: views === 0 ? null : (spending / views) * 1000,
+    // No finalized spending yet means the cost is not known, not that the views were free.
+    costPer1000Views: views === 0 || spending === 0 ? null : (spending / views) * 1000,
   };
 }
 
