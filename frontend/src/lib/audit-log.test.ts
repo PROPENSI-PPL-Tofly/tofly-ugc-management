@@ -46,7 +46,7 @@ describe("audit log categories", () => {
   });
 
   // The same keys the backend stores (SCRUM-295), so a filter value reaches the API unchanged.
-  it("files the 19 actions under their category", () => {
+  it("files the 21 actions under their category", () => {
     expect(AUDIT_ACTIONS_BY_CATEGORY).toEqual({
       akses_admin: ["admin_added", "admin_changed", "admin_deactivated", "admin_reactivated"],
       creator_kontrak: [
@@ -61,6 +61,8 @@ describe("audit log categories", () => {
       invoice_pembayaran: [
         "invoice_finalized",
         "invoice_line_corrected",
+        "invoice_adjustment_updated",
+        "invoice_adjustment_deleted",
         "invoice_acknowledged",
         "payment_proof_uploaded",
         "payment_confirmed",
@@ -68,7 +70,7 @@ describe("audit log categories", () => {
       ],
       pengaturan: ["rate_formula_changed", "buffer_changed"],
     });
-    expect(Object.values(AUDIT_ACTIONS_BY_CATEGORY).flat()).toHaveLength(19);
+    expect(Object.values(AUDIT_ACTIONS_BY_CATEGORY).flat()).toHaveLength(21);
   });
 });
 
@@ -302,6 +304,8 @@ describe("auditActionLabel", () => {
     ["buffer_changed", "Ubah Buffer Deadline"],
     ["admin_changed", "Ubah Admin"],
     ["invoice_line_corrected", "Koreksi Invoice"],
+    ["invoice_adjustment_updated", "Ubah Penyesuaian"],
+    ["invoice_adjustment_deleted", "Hapus Penyesuaian"],
     ["invoice_acknowledged", "Konfirmasi Invoice"],
     ["payment_confirmed", "Konfirmasi Pembayaran"],
   ] as const)("names %s", (action, label) => {
@@ -408,6 +412,8 @@ describe("auditChangeShown", () => {
     ["status", "payment_uploaded", "paid", "Status", "Bukti Bayar Terkirim", "Paid"],
     ["status", "running", "finalized", "Status", "Berjalan", "Invoice Terkirim"],
     ["total", EMPTY, "4500000", "Total", EMPTY, "Rp4.500.000"],
+    ["amount", "200000", "150000", "Nominal", "Rp200.000", "Rp150.000"],
+    ["amount", "200000", EMPTY, "Nominal", "Rp200.000", EMPTY],
     ["fixedRate", "500000", "750000", "Fixed Rate", "Rp500.000", "Rp750.000"],
     ["specificBonus", "0", "25000", "Bonus Spesifik", "Rp0", "Rp25.000"],
     ["latePenaltyPerDay", "1000", "2000", "Denda per Hari", "Rp1.000", "Rp2.000"],
@@ -583,7 +589,15 @@ const ENTRY_PER_ACTION: Record<AuditAction, [Record<string, unknown> | null, Rec
     { platform: "tiktok", views: 2, likes: 2, comments: 2, shares: 2 },
   ],
   invoice_finalized: [{ status: "running" }, { status: "finalized", total: 4500000 }],
-  invoice_line_corrected: [{ total: 4500000 }, { total: 4000000 }],
+  invoice_line_corrected: [
+    { total: 4500000, amount: 30000 },
+    { total: 4000000, amount: 0 },
+  ],
+  invoice_adjustment_updated: [
+    { amount: 200000, total: 4500000 },
+    { amount: -150000, total: 4150000 },
+  ],
+  invoice_adjustment_deleted: [{ amount: 200000 }, { amount: null }],
   invoice_acknowledged: [{ status: "finalized" }, { status: "creator_acked" }],
   payment_proof_uploaded: [{ status: "creator_acked" }, { status: "payment_uploaded", fileName: "bukti.pdf" }],
   payment_confirmed: [{ status: "payment_uploaded" }, { status: "paid" }],
