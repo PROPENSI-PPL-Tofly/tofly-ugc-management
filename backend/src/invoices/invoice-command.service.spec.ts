@@ -1660,6 +1660,18 @@ describe('InvoiceCommandService', () => {
       expect(data.new_amount.toFixed(2)).toBe('150000.00');
     });
 
+    // The edit overwrites the adjustment's row, so its first words stay in the history: Aktivitas
+    // keeps telling what was added and when, not what it reads today.
+    it('keeps the reason the edit replaced and when the adjustment was added', async () => {
+      await edit();
+
+      const [{ data }] = prisma.invoice_adjustment_changes.create.mock.calls[0];
+      expect(data).toMatchObject({
+        old_reason: 'Bonus event',
+        adjustment_created_at: saved.created_at,
+      });
+    });
+
     it('writes the edit to Log Aktivitas after the change', async () => {
       await edit();
 
@@ -1754,6 +1766,8 @@ describe('InvoiceCommandService', () => {
         action: 'deleted',
         new_amount: null,
         reason: 'Bonus event',
+        old_reason: 'Bonus event',
+        adjustment_created_at: saved.created_at,
         actor_user_id: 'admin-9',
       });
       expect(data.old_amount.toFixed(2)).toBe('200000.00');

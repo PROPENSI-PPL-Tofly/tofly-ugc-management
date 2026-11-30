@@ -12,6 +12,9 @@ const EDITED: AdjustmentChangeRow = {
   old_amount: new Prisma.Decimal('200000'),
   new_amount: new Prisma.Decimal('-150000.50'),
   reason: 'Salah input',
+  old_reason: 'Bonus event',
+  adjustment_id: 'adj-1',
+  adjustment_created_at: new Date('2026-11-01T02:00:00.000Z'),
   created_at: new Date('2026-11-30T03:00:00.000Z'),
   users: { email: 'rina@example.com', name: 'Rina Wijaya' },
 };
@@ -27,6 +30,9 @@ describe('adjustmentChangeDto', () => {
       reason: 'Salah input',
       actorName: 'Rina Wijaya',
       createdAt: '2026-11-30T03:00:00.000Z',
+      adjustmentId: 'adj-1',
+      oldReason: 'Bonus event',
+      adjustmentCreatedAt: '2026-11-01T02:00:00.000Z',
     });
   });
 
@@ -45,6 +51,16 @@ describe('adjustmentChangeDto', () => {
     ).toBe('rina@example.com');
   });
 
+  it('answers null for what a change recorded before they were kept does not know', () => {
+    expect(
+      adjustmentChangeDto({
+        ...EDITED,
+        old_reason: null,
+        adjustment_created_at: null,
+      }),
+    ).toMatchObject({ oldReason: null, adjustmentCreatedAt: null });
+  });
+
   // OWASP A08: a value the table's check never lets in is not passed on as an action.
   it('refuses an action other than updated or deleted', () => {
     expect(() => adjustmentChangeDto({ ...EDITED, action: 'created' })).toThrow(
@@ -60,6 +76,9 @@ describe('adjustmentChangeDto', () => {
         old_amount: true,
         new_amount: true,
         reason: true,
+        old_reason: true,
+        adjustment_id: true,
+        adjustment_created_at: true,
         created_at: true,
         users: { select: { email: true, name: true } },
       },
@@ -79,6 +98,9 @@ describe('forCreator', () => {
       reason: 'Salah input',
       actorName: null,
       createdAt: '2026-11-30T03:00:00.000Z',
+      adjustmentId: 'adj-1',
+      oldReason: 'Bonus event',
+      adjustmentCreatedAt: '2026-11-01T02:00:00.000Z',
     });
   });
 });
