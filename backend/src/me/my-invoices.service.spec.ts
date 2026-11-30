@@ -76,6 +76,8 @@ function view(contractId: string, overrides: Partial<InvoiceView> = {}) {
     acknowledgedAt: null,
     paidAt: null,
     rateChanges: [],
+    adjustmentChanges: [],
+    version: 0,
     ...overrides,
   } as InvoiceView;
 }
@@ -164,6 +166,30 @@ describe('MyInvoicesService', () => {
     const { items } = await service.list(CREATOR, TODAY);
 
     expect(items[0].rateChanges).toEqual([change]);
+  });
+
+  // PBI-32 AC 8, OWASP A01: the creator reads each adjustment edit and delete, not who made it, and
+  // the version they must name to acknowledge (AC 11).
+  it('answers the adjustment changes without naming the admin, and the version', async () => {
+    const change = {
+      id: 'change-1',
+      action: 'updated' as const,
+      oldAmount: 200_000,
+      newAmount: 150_000,
+      reason: 'Salah input',
+      createdAt: '2026-11-30T03:00:00.000Z',
+    };
+    const { service } = stubs([
+      view('current', {
+        adjustmentChanges: [{ ...change, actorName: 'Rina Wijaya' }],
+        version: 7,
+      }),
+    ]);
+
+    const { items } = await service.list(CREATOR, TODAY);
+
+    expect(items[0].adjustmentChanges).toEqual([{ ...change, actorName: null }]);
+    expect(items[0].version).toBe(7);
   });
 
   // OWASP Top 10:2025 A01 (Broken Access Control): which admin recorded an adjustment is the

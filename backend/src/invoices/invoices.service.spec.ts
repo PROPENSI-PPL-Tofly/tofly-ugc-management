@@ -7,6 +7,7 @@ import type { InvoiceCreatorRow } from './invoice-rows.js';
 import { FORMULA, TODAY, day } from './invoice-test-data.js';
 import { INVOICE_STATUS_SOURCE, type InvoiceStatus } from './invoice-status.js';
 import { InvoicesService } from './invoices.service.js';
+import { ADJUSTMENT_CHANGES } from './adjustment-change.js';
 import {
   PaymentProofService,
   type PaymentProofReader,
@@ -196,6 +197,7 @@ describe('InvoicesService', () => {
           byContract(args).map((invoice) => ({
             acknowledged_at: null,
             paid_at: null,
+            adjustment_changes: [],
             rate_changes: [],
             ...invoice,
             status: invoice.snapshot ? 'finalized' : 'running',
@@ -1716,6 +1718,7 @@ describe('InvoicesService', () => {
           acknowledged_at: null,
           paid_at: null,
           adjustments: [],
+          adjustment_changes: [],
           rate_changes: [
             {
               id: 'change-1',
@@ -1760,6 +1763,61 @@ describe('InvoicesService', () => {
       const [invoice] = await service.forCreator('creator-1', TODAY);
 
       expect(invoice.rateChanges).toEqual([]);
+    });
+
+    // PBI-32 AC 8, 11: every edit and delete of an adjustment, and the version to acknowledge.
+    it('answers the adjustment edits and deletes oldest first, and the invoice version', async () => {
+      prisma.creators.findUnique.mockResolvedValue(row());
+      prisma.invoices.findMany.mockResolvedValue([
+        {
+          contract_id: 'contract-1',
+          snapshot: null,
+          acknowledged_at: null,
+          paid_at: null,
+          version: 3,
+          adjustments: [],
+          rate_changes: [],
+          adjustment_changes: [
+            {
+              id: 'change-1',
+              action: 'deleted',
+              old_amount: new Prisma.Decimal(50_000),
+              new_amount: null,
+              reason: 'Dobel',
+              created_at: new Date('2026-11-30T03:00:00.000Z'),
+              users: { email: 'rina@example.com', name: 'Rina' },
+            },
+          ],
+        },
+      ]);
+
+      const [invoice] = await service.forCreator('creator-1', TODAY);
+
+      expect(invoice.adjustmentChanges).toEqual([
+        {
+          id: 'change-1',
+          action: 'deleted',
+          oldAmount: 50_000,
+          newAmount: null,
+          reason: 'Dobel',
+          actorName: 'Rina',
+          createdAt: '2026-11-30T03:00:00.000Z',
+        },
+      ]);
+      expect(invoice.version).toBe(3);
+      const { select } = prisma.invoices.findMany.mock.calls[0][0];
+      expect(select.version).toBe(true);
+      expect(select.adjustment_changes).toEqual(ADJUSTMENT_CHANGES);
+    });
+
+    it('answers version 0 and no adjustment changes for an invoice without a saved row', async () => {
+      prisma.creators.findUnique.mockResolvedValue(row());
+      prisma.invoices.findMany.mockResolvedValue([]);
+
+      const [invoice] = await service.forCreator('creator-1', TODAY);
+
+      expect(invoice.adjustmentChanges).toEqual([]);
+      expect(invoice.version).toBe(0);
     });
 
     it('calculates a contract with no content from no content at all', async () => {
@@ -1830,6 +1888,7 @@ describe('InvoicesService', () => {
     const saved = (status: 'running' | 'finalized') => [
       {
         contract_id: 'contract-1',
+        adjustment_changes: [],
         rate_changes: [],
         status,
         snapshot: null,
