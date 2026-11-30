@@ -348,7 +348,7 @@ export class InvoiceCommandService implements InvoiceCommands {
     adjustmentId: string,
     input: ManualAdjustmentInput,
     actorUserId: string,
-    now = new Date(),
+    now?: Date,
   ): Promise<AdjustmentChangeResult> {
     return this.changeAdjustment(
       contractId,
@@ -376,7 +376,7 @@ export class InvoiceCommandService implements InvoiceCommands {
                 new_amount: decimal(input.amount),
                 reason: input.reason,
                 actor_user_id: actorUserId,
-                created_at: now,
+                created_at: landedAt(now),
               },
             });
           },
@@ -389,7 +389,7 @@ export class InvoiceCommandService implements InvoiceCommands {
     contractId: string,
     adjustmentId: string,
     actorUserId: string,
-    now = new Date(),
+    now?: Date,
   ): Promise<AdjustmentChangeResult> {
     return this.changeAdjustment(
       contractId,
@@ -412,7 +412,7 @@ export class InvoiceCommandService implements InvoiceCommands {
               new_amount: null,
               reason: saved.reason,
               actor_user_id: actorUserId,
-              created_at: now,
+              created_at: landedAt(now),
             },
           });
         },
@@ -675,13 +675,16 @@ export class InvoiceCommandService implements InvoiceCommands {
     key: LineKey,
     input: LineCorrectionInput,
     actorUserId: string,
-    now = new Date(),
+    now?: Date,
   ): Promise<LineCorrectionResult> {
     return this.changeLine(
       contractId,
       actorUserId,
       (snapshot) =>
-        correctLine(snapshot, key, input, { actorId: actorUserId, at: now }),
+        correctLine(snapshot, key, input, {
+          actorId: actorUserId,
+          at: landedAt(now),
+        }),
       (line) => `${lineLabel(key, line.contentName)}: ${input.reason}`,
     );
   }
@@ -690,13 +693,13 @@ export class InvoiceCommandService implements InvoiceCommands {
     contractId: string,
     key: LineKey,
     actorUserId: string,
-    now = new Date(),
+    now?: Date,
   ): Promise<LineCorrectionResult> {
     return this.changeLine(
       contractId,
       actorUserId,
       (snapshot) =>
-        revertLine(snapshot, key, { actorId: actorUserId, at: now }),
+        revertLine(snapshot, key, { actorId: actorUserId, at: landedAt(now) }),
       (line) =>
         `${lineLabel(key, line.contentName)}: dikembalikan ke hitungan sistem`,
     );
@@ -822,4 +825,12 @@ export class InvoiceCommandService implements InvoiceCommands {
       message: 'Kontrak tidak ditemukan',
     });
   }
+}
+
+/**
+ * When a change to an invoice happened: read inside the transaction once the contract lock is
+ * held, so of two changes queued on it the later one is dated later (PBI-32 AC 8). A test pins it.
+ */
+function landedAt(now: Date | undefined): Date {
+  return now ?? new Date();
 }
