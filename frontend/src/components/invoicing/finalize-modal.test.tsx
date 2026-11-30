@@ -323,6 +323,21 @@ describe("FinalizeModal", () => {
       expect(screen.queryByRole("button", { name: "Selesai" })).not.toBeInTheDocument();
     });
 
+    it("says nothing waits when the server's waiting list comes back empty (AC 9)", async () => {
+      moves.finalizeInvoice.mockResolvedValue({
+        ok: false,
+        code: "INVOICE_BONUS_PENDING",
+        message: "Bonus performa masih menunggu data. Konfirmasi untuk mengunci bonus yang sudah terukur.",
+        report: { lastSync: null, bonusGaps: { available: true, waiting: [] } },
+      });
+      render(<FinalizeModal row={ROW} onCancel={vi.fn()} onFinalized={vi.fn()} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Finalize" }));
+
+      expect(await screen.findByText("Tidak ada konten yang menunggu data.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tetap Finalize" })).toBeInTheDocument();
+    });
+
     it("says the waiting list could not be read rather than showing an empty one (AC 9)", async () => {
       moves.finalizeInvoice.mockResolvedValue({
         ok: false,
