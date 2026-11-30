@@ -47,6 +47,8 @@ describe('AUDIT_ACTIONS', () => {
       [
         'invoice_finalized',
         'invoice_line_corrected',
+        'invoice_adjustment_updated',
+        'invoice_adjustment_deleted',
         'invoice_acknowledged',
         'payment_proof_uploaded',
         'payment_confirmed',
@@ -62,8 +64,8 @@ describe('AUDIT_ACTIONS', () => {
     expect(listed).toEqual(actions);
   });
 
-  it('holds the 19 actions and no other', () => {
-    expect(Object.keys(AUDIT_ACTIONS)).toHaveLength(19);
+  it('holds the 21 actions and no other', () => {
+    expect(Object.keys(AUDIT_ACTIONS)).toHaveLength(21);
   });
 });
 
