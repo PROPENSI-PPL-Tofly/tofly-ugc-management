@@ -209,8 +209,9 @@ describe("penaltyLabel", () => {
 // A renewed creator has a row per contract; the period tells them apart, in the table and to a
 // screen reader, while a creator's first contract reads as the name alone.
 describe("invoiceTitle", () => {
-  it("names a first contract's invoice by the creator alone", () => {
-    expect(invoiceTitle({ ...ROW, creatorName: "Salsa Amelia", periodNumber: 1 })).toBe("Salsa Amelia");
+  // SCRUM-335: the first contract names its period too, so a renewed creator's rows never read as one unnamed and one numbered.
+  it("adds the period to a first contract's invoice", () => {
+    expect(invoiceTitle({ ...ROW, creatorName: "Salsa Amelia", periodNumber: 1 })).toBe("Salsa Amelia · Periode 1");
   });
 
   it("adds the period to a later contract's invoice", () => {
