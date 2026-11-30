@@ -251,8 +251,9 @@ export class InvoiceConfirmationService {
         select: { status: true, version: true },
       });
       move.allowedFrom(invoiceState(current?.status ?? 'running'));
-      // Still open to the move, so what moved meanwhile is the amount.
-      if (changedSince(current?.version)) throw invoiceChanged();
+      // Still open to the move, so the row is there (a missing one reads as running and is refused
+      // above) and what moved meanwhile is the amount.
+      if (changedSince(current!.version)) throw invoiceChanged();
       throw new ConflictException({
         code: 'INVOICE_STATUS_CHANGED',
         message: 'Status invoice berubah. Muat ulang lalu coba lagi.',
