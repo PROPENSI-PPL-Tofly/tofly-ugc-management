@@ -388,6 +388,10 @@ describe('InvoiceConfirmationService', () => {
           receipt_number: 'TOF-RCP-202610-007',
         },
       });
+      // PBI-32: only the acknowledgement names a version; confirming receipt is not guarded on one.
+      expect(
+        prisma.invoices.updateMany.mock.calls[0][0].where,
+      ).not.toHaveProperty('version');
       const counter = prisma.$queryRaw.mock.calls[0][0] as {
         values: unknown[];
       };

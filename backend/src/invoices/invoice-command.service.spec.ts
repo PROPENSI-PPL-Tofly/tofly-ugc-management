@@ -114,7 +114,7 @@ describe('InvoiceCommandService', () => {
 
       expect(prisma.invoices.upsert).toHaveBeenCalledWith(
         expect.objectContaining({
-          select: expect.objectContaining({ version: true }),
+          select: { id: true, status: true, snapshot: true, version: true },
         }),
       );
       expect(prisma.invoices.updateMany).toHaveBeenCalledExactlyOnceWith({
@@ -426,6 +426,13 @@ describe('InvoiceCommandService', () => {
     // breakdown plus every adjustment, saved in the same locked transaction as the status change.
     it('saves the calculated breakdown, the adjustments and the totals as the snapshot', async () => {
       const result = await service.finalize('contract-1', 'admin-9', TODAY);
+
+      // PBI-32 AC 11: the version is read with the row, so Finalize claims the next one.
+      expect(prisma.invoices.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: { id: true, status: true, version: true },
+        }),
+      );
 
       expect(result).toMatchObject({
         invoiceStatus: 'finalized',
@@ -1572,6 +1579,29 @@ describe('InvoiceCommandService', () => {
 
     it('locks the contract before it reads the invoice', async () => {
       await edit();
+
+      // What the change needs: the guard's status and version, the snapshot, and whose invoice.
+      expect(prisma.invoices.findUnique).toHaveBeenCalledWith({
+        where: { contract_id: 'contract-1' },
+        select: {
+          id: true,
+          status: true,
+          version: true,
+          snapshot: true,
+          contracts: {
+            select: {
+              creators: {
+                select: {
+                  id: true,
+                  first_name: true,
+                  middle_name: true,
+                  last_name: true,
+                },
+              },
+            },
+          },
+        },
+      });
 
       expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
         isolationLevel: 'ReadCommitted',
