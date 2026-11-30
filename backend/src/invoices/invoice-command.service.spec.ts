@@ -1153,6 +1153,31 @@ describe('InvoiceCommandService', () => {
       prisma.contracts.findUnique.mockResolvedValue({ id: 'contract-1' });
     });
 
+    // AC 8: a correction queued behind another on the contract lock is dated when it lands, so
+    // Aktivitas lists the two in the order they changed the invoice.
+    it('dates the correction after the contract lock is held, not when the request arrived', async () => {
+      const arrived = new Date('2026-11-30T05:00:00.000Z');
+      const landed = new Date('2026-11-30T05:00:03.000Z');
+      vi.useFakeTimers({ toFake: ['Date'], now: arrived });
+      prisma.$queryRaw.mockImplementation(async () => {
+        vi.setSystemTime(landed);
+        return [];
+      });
+
+      try {
+        const result = await service.correctLine(
+          'contract-1',
+          PENALTY,
+          { amount: 10_000, reason: 'Telat karena sakit' },
+          'admin-9',
+        );
+
+        expect(result.line.correction?.correctedAt).toBe(landed.toISOString());
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('locks the contract, then saves the corrected line and the moved total on the Final invoice (AC 2, 5, 9)', async () => {
       const result = await service.correctLine(
         'contract-1',
@@ -1508,6 +1533,42 @@ describe('InvoiceCommandService', () => {
       prisma.invoice_adjustments.delete.mockResolvedValue(saved);
       prisma.invoice_adjustment_changes.create.mockResolvedValue({});
     });
+
+    // AC 8: two edits queued on the contract lock are dated in the order they land, so the later
+    // one's old amount follows the earlier one's new amount in Aktivitas.
+    it.each([
+      [
+        'an edit',
+        () => service.updateAdjustment('contract-1', 'adj-1', EDIT, 'admin-9'),
+      ],
+      [
+        'a delete',
+        () => service.deleteAdjustment('contract-1', 'adj-1', 'admin-9'),
+      ],
+    ])(
+      'dates %s after the contract lock is held, not when the request arrived',
+      async (_case, change) => {
+        const arrived = new Date('2026-11-30T05:00:00.000Z');
+        const landed = new Date('2026-11-30T05:00:03.000Z');
+        vi.useFakeTimers({ toFake: ['Date'], now: arrived });
+        prisma.$queryRaw.mockImplementation(async () => {
+          vi.setSystemTime(landed);
+          return [];
+        });
+
+        try {
+          await change();
+
+          expect(prisma.invoice_adjustment_changes.create).toHaveBeenCalledWith(
+            {
+              data: expect.objectContaining({ created_at: landed }),
+            },
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it('locks the contract before it reads the invoice', async () => {
       await edit();
