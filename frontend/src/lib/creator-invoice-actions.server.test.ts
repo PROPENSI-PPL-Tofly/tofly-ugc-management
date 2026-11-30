@@ -49,7 +49,7 @@ afterEach(() => {
 // The three moves share every guard; each is checked once per move below.
 // Each with what an accepted move answers when the backend sends back an empty body.
 const MOVES = [
-  ["acknowledgeInvoice", (id: string) => acknowledgeInvoice(id), "acknowledge", {}, { ok: true }],
+  ["acknowledgeInvoice", (id: string) => acknowledgeInvoice(id, 3), "acknowledge", { version: 3 }, { ok: true }],
   ["confirmInvoicePayment", (id: string) => confirmInvoicePayment(id), "confirm-receipt", {}, { ok: true }],
   [
     "addInvoiceComment",
@@ -181,7 +181,7 @@ describe("a refusal that names no code", () => {
   it("keeps its HTTP status as the code and the message the backend wrote for people", async () => {
     fetchSpy().mockResolvedValue(reply(400, { message: "Invoice sudah di-acknowledge" }));
 
-    await expect(acknowledgeInvoice(CONTRACT)).resolves.toEqual({
+    await expect(acknowledgeInvoice(CONTRACT, 3)).resolves.toEqual({
       ok: false,
       code: "HTTP_400",
       message: "Invoice sudah di-acknowledge",
@@ -225,7 +225,7 @@ describe("the comment the backend saved", () => {
 });
 
 // PBI-32 (32.4): the creator acknowledges the invoice they opened, by its version, so a total an
-// admin changed meanwhile is never acknowledged (AC 11). The contract is 32.2's, assumed until merged.
+// admin changed meanwhile is never acknowledged (AC 11): POST /me/invoices/:contractId/acknowledge.
 describe("acknowledgeInvoice with the version the creator opened", () => {
   it("sends the version with the acknowledgement", async () => {
     await acknowledgeInvoice(CONTRACT, 3);
@@ -236,11 +236,16 @@ describe("acknowledgeInvoice with the version the creator opened", () => {
     );
   });
 
-  // A server action is a public endpoint: only a whole version number is passed on.
-  it.each([-1, 1.5, Number.NaN, "3"])("sends no version for %j", async (version) => {
-    await acknowledgeInvoice(CONTRACT, version as number);
-
-    expect(fetchSpy()).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ body: "{}" }));
+  // A server action is a public endpoint: only a whole version number is passed on. Without one
+  // nothing is sent, since the backend refuses an acknowledgement that names no version (422); the
+  // creator is asked to look again, which reloads the invoice and its version.
+  it.each([undefined, -1, 1.5, Number.NaN, "3"])("sends nothing for %j and asks to look again", async (version) => {
+    await expect(acknowledgeInvoice(CONTRACT, version as number)).resolves.toEqual({
+      ok: false,
+      code: "INVOICE_CHANGED",
+      message: "Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.",
+    });
+    expect(fetchSpy()).not.toHaveBeenCalled();
   });
 
   it("says the invoice just changed when the admin moved it after it was opened (409)", async () => {
