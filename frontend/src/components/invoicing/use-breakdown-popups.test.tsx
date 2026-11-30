@@ -44,6 +44,8 @@ vi.mock("@/lib/invoice-actions.server", () => ({
   finalizeInvoice: vi.fn().mockResolvedValue({ ok: true }),
   updateInvoiceAdjustment: vi.fn().mockResolvedValue({ ok: true }),
   deleteInvoiceAdjustment: vi.fn().mockResolvedValue({ ok: true }),
+  correctInvoiceLine: vi.fn().mockResolvedValue({ ok: true }),
+  revertInvoiceLine: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 function rowOf(creatorId: string, creatorName: string): InvoiceRow {
@@ -676,6 +678,98 @@ describe("useBreakdownPopups after the table is read again", () => {
         fireEvent.click(screen.getByRole("button", { name: "+ Tambah Penyesuaian" }));
 
         expect(screen.queryByRole("button", { name: "Ubah" })).not.toBeInTheDocument();
+      });
+    });
+
+    // PBI-32 (32.3): a Final invoice's penalty and bonus lines carry Ubah Nominal, one form at a time.
+    describe("a line's own moves", () => {
+      const FINAL: InvoiceRow = {
+        ...RANGGA_ROW,
+        invoiceStatus: "finalized",
+        frozenAt: "2026-12-01T07:00:00.000Z",
+        adjustments: [
+          { id: "33333333-3333-4333-8333-333333333333", amount: 200000, reason: "Bonus event", createdAt: "2026-11-12T03:00:00Z" },
+        ],
+      };
+
+      function Lines({
+        row,
+        load = answering(),
+        onMutated,
+      }: Readonly<{ row: InvoiceRow; load?: BreakdownLoader; onMutated?: (message: string) => void }>) {
+        const { open, layers } = useBreakdownPopups({ load, onMutated, rows: [row] });
+        return (
+          <>
+            <button type="button" onClick={() => open("all", row)}>
+              Rincian
+            </button>
+            {layers}
+          </>
+        );
+      }
+
+      async function openLines(row: InvoiceRow, props: Partial<Parameters<typeof Lines>[0]> = {}) {
+        render(<Lines row={row} {...props} />);
+        fireEvent.click(screen.getByRole("button", { name: "Rincian" }));
+        return screen.findByRole("group", { name: "Penalti" });
+      }
+
+      it("offers Ubah Nominal on a Final invoice's penalty line, its part already open", async () => {
+        const penalti = await openLines(FINAL);
+
+        expect(within(penalti).getByRole("button", { name: "Ubah Nominal" })).toBeInTheDocument();
+      });
+
+      // AC 1, 12: a running invoice has no frozen line to correct; an acknowledged one is settled.
+      it.each(["accruing", "creator_acked", "paid"] as const)("offers none on a %s invoice", async (invoiceStatus) => {
+        const penalti = await openLines({ ...FINAL, invoiceStatus });
+        fireEvent.click(within(penalti).getByRole("button"));
+
+        expect(screen.queryByRole("button", { name: "Ubah Nominal" })).not.toBeInTheDocument();
+      });
+
+      it("keeps the panel open after a correction, reads it again and says what was done", async () => {
+        const onMutated = vi.fn();
+        const load = answering();
+        const penalti = await openLines(FINAL, { onMutated, load });
+
+        fireEvent.click(within(penalti).getByRole("button", { name: "Ubah Nominal" }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Alasan" }), { target: { value: "Brief berubah" } });
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+        });
+
+        expect(onMutated).toHaveBeenCalledWith("Nominal diperbarui.");
+        expect(screen.getByRole("dialog", { name: "Rincian Invoice" })).toBeInTheDocument();
+        await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      });
+
+      // As in the prototype: opening one form leaves no other move to open a second.
+      it("offers no line move while Tambah Penyesuaian is open", async () => {
+        await openLines(FINAL);
+
+        fireEvent.click(screen.getByRole("button", { name: "+ Tambah Penyesuaian" }));
+
+        expect(screen.queryByRole("button", { name: "Ubah Nominal" })).not.toBeInTheDocument();
+      });
+
+      it("offers no line move while an adjustment's Ubah form is open", async () => {
+        await openLines(FINAL);
+
+        fireEvent.click(within(screen.getByRole("group", { name: "Penyesuaian" })).getByRole("button"));
+        fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+
+        expect(screen.queryByRole("button", { name: "Ubah Nominal" })).not.toBeInTheDocument();
+      });
+
+      it("offers no adjustment move while a line's form is open", async () => {
+        const penalti = await openLines(FINAL);
+
+        fireEvent.click(within(penalti).getByRole("button", { name: "Ubah Nominal" }));
+        fireEvent.click(within(screen.getByRole("group", { name: "Penyesuaian" })).getByRole("button"));
+
+        expect(screen.queryByRole("button", { name: "Ubah" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Hapus" })).not.toBeInTheDocument();
       });
     });
 

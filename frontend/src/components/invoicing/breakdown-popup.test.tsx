@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { InvoiceBreakdown } from "@/lib/invoice-breakdown";
 import type { BreakdownStatus } from "./breakdown-popup";
-import { BreakdownLines, BreakdownPopup } from "./breakdown-popup";
+import { BreakdownLines, BreakdownPopup, type LineControls } from "./breakdown-popup";
 
 const BREAKDOWN: InvoiceBreakdown = {
   creatorName: "Rangga Pratama",
@@ -330,5 +330,194 @@ describe("BreakdownLines, a corrected line", () => {
     render(<BreakdownLines kind="penalty" breakdown={CORRECTED} onOpenContent={vi.fn()} />);
 
     expect(screen.queryByText("Disesuaikan Admin")).not.toBeInTheDocument();
+  });
+
+  // PBI-32 (32.3): the admin's own label, with what the system counted and why it was changed.
+  it("labels it Diubah Admin for the admin, the system amount and the reason in its tooltip", () => {
+    render(<BreakdownLines kind="penalty" breakdown={CORRECTED} onOpenContent={vi.fn()} />);
+
+    const line = screen.getByRole("listitem");
+    expect(within(line).getByText("Diubah Admin")).toBeInTheDocument();
+    const about = within(line).getByRole("button", { name: "Tentang koreksi" });
+    expect(about).toHaveAccessibleDescription("Hitungan sistem: Rp150.000Alasan: Telat karena server down");
+    expect(within(line).getByRole("tooltip")).toHaveTextContent(
+      "Hitungan sistem: Rp150.000Alasan: Telat karena server down",
+    );
+  });
+
+  // OWASP A05:2025: a reason is typed by an admin and read by others. The prototype builds this tip
+  // as HTML; here it is text, so markup in a reason is shown and never run.
+  it("shows markup in a reason as the characters typed, never as an element", () => {
+    const reason = '<img src=x onerror="alert(1)"></span><script>alert(2)</script>';
+    const injected: InvoiceBreakdown = {
+      ...CORRECTED,
+      penalty: {
+        ...CORRECTED.penalty,
+        lines: [{ ...CORRECTED.penalty.lines[0], correction: { systemAmount: 150000, reason, correctedAt: "2026-11-25T03:00:00Z" } }],
+      },
+    };
+    const { container } = render(<BreakdownLines kind="penalty" breakdown={injected} onOpenContent={vi.fn()} />);
+
+    expect(screen.getByRole("tooltip")).toHaveTextContent(`Alasan: ${reason}`);
+    expect(container.querySelector("img, script")).toBeNull();
+  });
+
+  it("labels neither a line at its system amount nor the creator's line Diubah Admin", () => {
+    const { unmount } = render(<BreakdownLines kind="penalty" breakdown={BREAKDOWN} onOpenContent={vi.fn()} />);
+    expect(screen.queryByText("Diubah Admin")).not.toBeInTheDocument();
+    unmount();
+
+    render(<BreakdownLines kind="penalty" breakdown={CORRECTED} onOpenContent={vi.fn()} audience="creator" />);
+    expect(screen.queryByText("Diubah Admin")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Tentang koreksi" })).not.toBeInTheDocument();
+  });
+});
+
+// PBI-32 (32.3): Ubah Nominal and Kembalikan ke Hitungan Sistem on each line 32.1 can correct,
+// while the host hands in controls (a Final invoice, the admin's Rincian).
+describe("BreakdownLines, the moves on a line", () => {
+  const CORRECTED_LINE = {
+    ...BREAKDOWN.penalty.lines[0],
+    amount: 0,
+    correction: {
+      systemAmount: 150000,
+      reason: "Telat karena server down",
+      correctedAt: "2026-11-25T03:00:00Z",
+    },
+  };
+
+  function controls(over: Partial<LineControls> = {}): LineControls {
+    return {
+      editing: null,
+      editor: null,
+      locked: false,
+      notice: null,
+      onEdit: vi.fn(),
+      onRevert: vi.fn(),
+      ...over,
+    };
+  }
+
+  it("offers Ubah Nominal on a line at its system amount, and nothing to go back to", () => {
+    const moves = controls();
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+        controls={moves}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah Nominal" }));
+    expect(moves.onEdit).toHaveBeenCalledExactlyOnceWith(
+      "penalty",
+      expect.objectContaining({
+        key: "c-3",
+        movable: expect.objectContaining({ amount: 150000 }),
+      }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Kembalikan ke Hitungan Sistem" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers Kembalikan ke Hitungan Sistem on a corrected line too", () => {
+    const moves = controls();
+    const corrected = {
+      ...BREAKDOWN,
+      penalty: { lines: [CORRECTED_LINE], total: 0 },
+    };
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={corrected}
+        onOpenContent={vi.fn()}
+        controls={moves}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Kembalikan ke Hitungan Sistem" }),
+    );
+    expect(moves.onRevert).toHaveBeenCalledExactlyOnceWith(
+      "penalty",
+      expect.objectContaining({
+        key: "c-3",
+        correction: expect.objectContaining({ systemAmount: "Rp150.000" }),
+      }),
+    );
+  });
+
+  // Every line's buttons read the same; the line's name says which one they move.
+  it("describes each move by the line's name, for a screen reader", () => {
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+        controls={controls()}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Ubah Nominal" }),
+    ).toHaveAccessibleDescription("Evg_3_Rangga_15102026");
+  });
+
+  it("offers nothing without controls, as on the creator's page and in the table's popups", () => {
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Ubah Nominal" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("draws the form under the line being corrected, with no move offered beside it", () => {
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+        controls={controls({ editing: { kind: "penalty", key: "c-3" }, editor: <p>the form</p> })}
+      />,
+    );
+
+    expect(within(screen.getByRole("listitem")).getByText("the form")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ubah Nominal" })).not.toBeInTheDocument();
+  });
+
+  // A content can have a penalty line and a bonus line under the same key.
+  it("keeps the form to the part it was opened in", () => {
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+        controls={controls({ editing: { kind: "bonus", key: "c-3" }, editor: <p>the form</p> })}
+      />,
+    );
+
+    expect(screen.queryByText("the form")).not.toBeInTheDocument();
+  });
+
+  it("offers no move while locked, and says why the last one did not go through", () => {
+    render(
+      <BreakdownLines
+        kind="penalty"
+        breakdown={BREAKDOWN}
+        onOpenContent={vi.fn()}
+        controls={controls({ locked: true, notice: "Baris invoice tidak ditemukan." })}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Ubah Nominal" })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Baris invoice tidak ditemukan.");
   });
 });

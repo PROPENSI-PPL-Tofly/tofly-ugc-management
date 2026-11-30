@@ -673,3 +673,94 @@ describe("breakdownPopup, a corrected line", () => {
     expect(view.lines[0]).not.toHaveProperty("correction");
   });
 });
+
+// PBI-32 (32.3): what Ubah Nominal needs of a line 32.1 can correct: where to send it (a penalty by
+// its content, a bonus by content and platform), the amount to start from and the reason it has.
+describe("breakdownPopup, a line an admin can correct", () => {
+  const PENALTY_LINE = {
+    contentId: "c-1",
+    name: "Cara lacak paket",
+    daysLate: 3,
+    chargedDays: 3,
+    ratePerDay: 50000,
+    amount: 150000,
+    ongoing: false,
+  };
+
+  it("names a penalty line by its content, from its amount and with no reason yet", () => {
+    const view = breakdownPopup("penalty", breakdown({ penalty: { lines: [PENALTY_LINE], total: 150000 } }));
+
+    expect(view.lines[0].movable).toStrictEqual({
+      target: { component: "penalty", contentId: "c-1" },
+      amount: 150000,
+      reason: "",
+    });
+  });
+
+  it("starts a corrected line from its corrected amount and the reason it stands under", () => {
+    const corrected = {
+      ...PENALTY_LINE,
+      amount: 0,
+      correction: { systemAmount: 150000, reason: "Brief berubah", correctedAt: "2026-11-25T03:00:00Z" },
+    };
+    const view = breakdownPopup("penalty", breakdown({ penalty: { lines: [corrected], total: 0 } }));
+
+    expect(view.lines[0].movable).toMatchObject({ amount: 0, reason: "Brief berubah" });
+  });
+
+  it("names a performance bonus line by its content and platform", () => {
+    const view = breakdownPopup(
+      "bonus",
+      breakdown({
+        bonus: {
+          ...EMPTY_BREAKDOWN.bonus,
+          lines: [
+            {
+              kind: "performance",
+              contentId: "c-2",
+              name: "Unboxing",
+              platform: "tiktok",
+              metric: "likes",
+              value: 1200,
+              tier: 1,
+              amount: 25000,
+            },
+          ],
+          total: 25000,
+        },
+      }),
+    );
+
+    expect(view.lines[0].movable).toStrictEqual({
+      target: { component: "bonus", contentId: "c-2", platform: "tiktok" },
+      amount: 25000,
+      reason: "",
+    });
+  });
+
+  // 32.1 has a route for penalty lines and performance bonus lines of a content, nothing else.
+  it("leaves a Specific bonus, a penalty without a content and a fee line with nothing to move", () => {
+    const specific = breakdownPopup(
+      "bonus",
+      breakdown({
+        bonus: {
+          ...EMPTY_BREAKDOWN.bonus,
+          lines: [{ kind: "specific", contentId: "c-9", name: "Promo 10.10", amount: 100000 }],
+          total: 100000,
+        },
+      }),
+    );
+    const untraced = breakdownPopup(
+      "penalty",
+      breakdown({ penalty: { lines: [{ ...PENALTY_LINE, contentId: null }], total: 150000 } }),
+    );
+    const extra = breakdownPopup(
+      "extra",
+      breakdown({ extra: { lines: [{ contentId: "c-3", name: "Haul", rate: 75000, amount: 75000 }], total: 75000 } }),
+    );
+
+    expect(specific.lines[0]).not.toHaveProperty("movable");
+    expect(untraced.lines[0]).not.toHaveProperty("movable");
+    expect(extra.lines[0]).not.toHaveProperty("movable");
+  });
+});

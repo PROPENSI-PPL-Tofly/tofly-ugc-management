@@ -154,6 +154,8 @@ export const REFUSAL_MESSAGES = {
   // PBI-32 (32.4): editing or deleting an adjustment.
   INVOICE_ALREADY_ACKNOWLEDGED: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
   ADJUSTMENT_NOT_FOUND: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
+  // PBI-32 (32.3): correcting a penalty or bonus line, in 32.1's words.
+  INVOICE_LINE_NOT_FOUND: "Baris invoice tidak ditemukan.",
 } as const;
 
 /**

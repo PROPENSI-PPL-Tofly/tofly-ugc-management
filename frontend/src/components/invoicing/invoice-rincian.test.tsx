@@ -486,6 +486,34 @@ describe("Bonus Performa, one line per link (PBI-28 AC 6)", () => {
 });
 
 // QA: a cancelled invoice drew the payment steps with none reached, as if it still had to walk them.
+// PBI-32 (32.3): while the admin may correct the penalty and bonus lines, those parts stay open
+// with their moves, as the prototype draws them; the others fold as before.
+describe("InvoiceRincian with line corrections", () => {
+  const LINE_CONTROLS = {
+    editing: null,
+    editor: null,
+    locked: false,
+    notice: null,
+    onEdit: vi.fn(),
+    onRevert: vi.fn(),
+  };
+
+  it("keeps Penalti and Bonus Performa open with their moves, nothing to fold", () => {
+    setup({ row: { ...ROW, invoiceStatus: "finalized" }, lineControls: LINE_CONTROLS });
+
+    expect(within(part("Penalti")).getByText("Kembali lagi")).toBeInTheDocument();
+    expect(within(part("Penalti")).getByRole("button", { name: "Ubah Nominal" })).toBeInTheDocument();
+    expect(within(part("Penalti")).queryByRole("button", { expanded: false })).not.toBeInTheDocument();
+    expect(within(part("Bonus Performa")).getByRole("group", { name: "Aturan bonus" })).toBeInTheDocument();
+  });
+
+  it("still folds the parts without lines to correct", () => {
+    setup({ row: { ...ROW, invoiceStatus: "finalized" }, lineControls: LINE_CONTROLS });
+
+    expect(within(part("Fee Konten Tambahan")).getByRole("button")).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
 describe("InvoiceRincian for an invoice an early end cancelled", () => {
   it("shows a red Cancelled and why, in place of the payment steps", () => {
     setup({ row: { ...ROW, invoiceStatus: "cancelled" } });

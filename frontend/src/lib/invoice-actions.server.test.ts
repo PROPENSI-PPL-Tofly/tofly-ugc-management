@@ -1,4 +1,10 @@
 import { AMOUNT_INVALID, REASON_EMPTY } from "./invoice-adjustment";
+import {
+  AMOUNT_INVALID as AMOUNT_INVALID_LINE,
+  AMOUNT_TOO_LARGE,
+  REASON_REQUIRED,
+  type LineTarget,
+} from "./line-correction";
 
 const { sessionCookies, incoming } = vi.hoisted(() => ({
   sessionCookies: [] as { name: string; value: string }[],
@@ -15,8 +21,10 @@ vi.mock("./session.server", () => ({ currentRole: vi.fn() }));
 
 import {
   addInvoiceAdjustment,
+  correctInvoiceLine,
   deleteInvoiceAdjustment,
   finalizeInvoice,
+  revertInvoiceLine,
   updateInvoiceAdjustment,
 } from "./invoice-actions.server";
 import { currentRole } from "./session.server";
@@ -525,5 +533,159 @@ describe("updateInvoiceAdjustment and deleteInvoiceAdjustment", () => {
 
     await expect(deleteInvoiceAdjustment(CONTRACT, ADJUSTMENT)).resolves.toEqual({ ok: false, code, message });
     await expect(updateInvoiceAdjustment(CONTRACT, ADJUSTMENT, DRAFT)).resolves.toEqual({ ok: false, code, message });
+  });
+});
+
+// PBI-32 (32.3): "Ubah Nominal" on one penalty or bonus line of a Final invoice, through 32.1's
+// PUT and DELETE /invoices/:contractId/lines/…. The backend is stubbed at fetch.
+describe("correctInvoiceLine and revertInvoiceLine", () => {
+  const CONTENT = "33333333-3333-4333-8333-333333333333";
+  const PENALTY = { component: "penalty", contentId: CONTENT } as const;
+  const CORRECTION = { amount: "0", reason: "Konten sudah dikirim tepat waktu" };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("BACKEND_URL", "http://localhost:3001");
+    sessionCookies.push({ name: "__session", value: "abc" });
+    asRole("admin");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(reply(200, {}));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    sessionCookies.length = 0;
+  });
+
+  it("puts a penalty line's new amount and reason to its path, with the browser's session", async () => {
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toEqual({ ok: true });
+
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledWith(
+      `http://localhost:3001/invoices/${CONTRACT}/lines/penalty/${CONTENT}`,
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ amount: 0, reason: "Konten sudah dikirim tepat waktu" }),
+        headers: expect.objectContaining({ cookie: "__session=abc" }),
+      }),
+    );
+  });
+
+  // A bonus line is one per content and platform (32.1's LineKey).
+  it("puts a bonus line's correction to its content and platform's path", async () => {
+    const bonus = { component: "bonus", contentId: CONTENT, platform: "tiktok" } as const;
+
+    await expect(correctInvoiceLine(CONTRACT, bonus, CORRECTION)).resolves.toEqual({ ok: true });
+
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledWith(
+      `http://localhost:3001/invoices/${CONTRACT}/lines/performance-bonus/${CONTENT}/tiktok`,
+      expect.objectContaining({ method: "PUT" }),
+    );
+  });
+
+  // OWASP A01:2025: the target comes from the browser, so nothing in it may climb out of its path
+  // or name a line 32.1 has no route for.
+  it.each([
+    ["a content id that climbs", { component: "penalty", contentId: "../../finalize" }],
+    ["a platform the app does not have", { component: "bonus", contentId: CONTENT, platform: "youtube" }],
+    ["a platform that climbs", { component: "bonus", contentId: CONTENT, platform: "tiktok/../../x" }],
+    ["a part that has no correctable lines", { component: "fixedRate", contentId: CONTENT }],
+  ])("refuses %s as a missing line, without asking the API", async (_which, target) => {
+    await expect(correctInvoiceLine(CONTRACT, target as LineTarget, CORRECTION)).resolves.toEqual({
+      ok: false,
+      code: "INVOICE_LINE_NOT_FOUND",
+      message: "Baris invoice tidak ditemukan.",
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // OWASP A06:2025: the action is a public endpoint, so it checks the draft itself rather than
+  // trusting the form did. "50.000" sent past the form would otherwise reach 32.1 as Rp50.
+  it.each([
+    [{ amount: "50.000", reason: "Koreksi" }, { amount: AMOUNT_INVALID_LINE }],
+    [{ amount: "10000001", reason: "Koreksi" }, { amount: AMOUNT_TOO_LARGE }],
+    [{ amount: "0", reason: "   " }, { reason: REASON_REQUIRED }],
+  ])("checks the correction %j in the backend's words before anything is sent", async (draft, fieldErrors) => {
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, draft)).resolves.toEqual({
+      ok: false,
+      code: "INVALID",
+      message: "Data koreksi tidak valid",
+      fieldErrors,
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // OWASP A01:2025: the invoice's own guards come first, as for every invoice move.
+  it("refuses anyone but an admin, and an invoice id the API would never take, without asking", async () => {
+    await expect(correctInvoiceLine("../creators", PENALTY, CORRECTION)).resolves.toMatchObject({
+      code: "INVOICE_NOT_FOUND",
+    });
+    asRole("creator");
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toMatchObject({ code: "FORBIDDEN" });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // "Kembalikan ke Hitungan Sistem": 32.1's DELETE on the same path, with no body (AC 4).
+  it.each([
+    [PENALTY, `lines/penalty/${CONTENT}`],
+    [{ component: "bonus", contentId: CONTENT, platform: "instagram" } as const, `lines/performance-bonus/${CONTENT}/instagram`],
+  ])("reverts the line %j through a DELETE on its path", async (target, line) => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(200, {}));
+
+    await expect(revertInvoiceLine(CONTRACT, target)).resolves.toEqual({ ok: true });
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      `http://localhost:3001/invoices/${CONTRACT}/${line}`,
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  // OWASP A01:2025: a revert is guarded as a correction is.
+  it("refuses a revert for a target that climbs, or from anyone but an admin, without asking", async () => {
+    await expect(
+      revertInvoiceLine(CONTRACT, { component: "penalty", contentId: "../../finalize" }),
+    ).resolves.toMatchObject({ code: "INVOICE_LINE_NOT_FOUND" });
+    asRole("creator");
+    await expect(revertInvoiceLine(CONTRACT, PENALTY)).resolves.toMatchObject({ code: "FORBIDDEN" });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  // OWASP A10:2025: each way 32.1 can say no reaches the admin as something the form can show.
+  it("hands back 32.1's field errors from a 422, so each sits under its own field", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      reply(422, { message: "Data koreksi tidak valid", errors: { amount: "Nominal maksimal Rp10.000.000" } }),
+    );
+
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toEqual({
+      ok: false,
+      code: "INVALID",
+      message: "Data koreksi tidak valid",
+      fieldErrors: { amount: "Nominal maksimal Rp10.000.000" },
+    });
+  });
+
+  it.each([
+    [
+      "INVOICE_ALREADY_ACKNOWLEDGED",
+      "Invoice sudah di-acknowledge",
+      "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+    ],
+    ["INVOICE_LINE_NOT_CORRECTED", "Nominal ini belum diubah Admin", "Nominal ini belum diubah Admin"],
+  ])("reads a 409 %s by its code, in the admin's words or else the backend's", async (code, said, message) => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(reply(409, { code, message: said }));
+
+    await expect(revertInvoiceLine(CONTRACT, PENALTY)).resolves.toEqual({ ok: false, code, message });
+  });
+
+  it("says nothing of a server failure or an unreadable answer but to try again", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(
+      async () => new Response("<html>stack trace</html>", { status: 500 }),
+    );
+
+    await expect(correctInvoiceLine(CONTRACT, PENALTY, CORRECTION)).resolves.toEqual({
+      ok: false,
+      code: "HTTP_500",
+      message: "Permintaan tidak dapat diproses. Coba lagi.",
+    });
+    await expect(revertInvoiceLine(CONTRACT, PENALTY)).resolves.toMatchObject({ code: "HTTP_500" });
   });
 });
