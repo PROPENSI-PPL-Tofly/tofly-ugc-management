@@ -160,7 +160,9 @@ describe('MyInvoicesService', () => {
       createdAt: '2026-11-25T03:00:00.000Z',
     };
     const { service } = stubs([
-      view('current', { rateChanges: [{ ...change, actorName: 'rina@example.com' }] }),
+      view('current', {
+        rateChanges: [{ ...change, actorName: 'rina@example.com' }],
+      }),
     ]);
 
     const { items } = await service.list(CREATOR, TODAY);
@@ -188,7 +190,9 @@ describe('MyInvoicesService', () => {
 
     const { items } = await service.list(CREATOR, TODAY);
 
-    expect(items[0].adjustmentChanges).toEqual([{ ...change, actorName: null }]);
+    expect(items[0].adjustmentChanges).toEqual([
+      { ...change, actorName: null },
+    ]);
     expect(items[0].version).toBe(7);
   });
 
@@ -256,7 +260,11 @@ describe('MyInvoicesService', () => {
         },
       ],
     };
-    const penalty = { amount: 0, status: 'calculated' as const, lines: [corrected] };
+    const penalty = {
+      amount: 0,
+      status: 'calculated' as const,
+      lines: [corrected],
+    };
     const frozen = { ...snapshot(), penalty };
     const { service } = stubs([
       view('earlier', {
@@ -325,7 +333,11 @@ describe('MyInvoicesService', () => {
         },
       ],
     };
-    const penalty = { amount: 0, status: 'calculated' as const, lines: [named] };
+    const penalty = {
+      amount: 0,
+      status: 'calculated' as const,
+      lines: [named],
+    };
     const frozen = { ...snapshot(), penalty };
     const { service } = stubs([
       view('earlier', {

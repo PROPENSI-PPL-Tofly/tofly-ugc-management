@@ -38,8 +38,10 @@ describe('adjustmentChangeDto', () => {
 
   it('names the admin by email while the account has no name', () => {
     expect(
-      adjustmentChangeDto({ ...EDITED, users: { email: 'rina@example.com', name: null } })
-        .actorName,
+      adjustmentChangeDto({
+        ...EDITED,
+        users: { email: 'rina@example.com', name: null },
+      }).actorName,
     ).toBe('rina@example.com');
   });
 

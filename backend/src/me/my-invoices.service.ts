@@ -27,6 +27,7 @@ import {
   forCreator as rateChangeForCreator,
   type CreatorRateChangeDto,
 } from '../invoices/rate-change.js';
+import { forCreator as adjustmentChangeForCreator } from '../invoices/adjustment-change.js';
 
 // The creator's Pembayaran page (PBI-13): GET /me/invoices answers every invoice of the signed-in
 // creator with its status, the breakdown or its frozen snapshot (PBI-12), the proof link once
@@ -123,6 +124,9 @@ export class MyInvoicesService {
         components: breakdownForCreator(view.components),
         adjustments: view.adjustments.map(forCreator),
         rateChanges: view.rateChanges.map(rateChangeForCreator),
+        adjustmentChanges: view.adjustmentChanges.map(
+          adjustmentChangeForCreator,
+        ),
         snapshot: view.snapshot && {
           ...view.snapshot,
           ...breakdownForCreator(view.snapshot),
