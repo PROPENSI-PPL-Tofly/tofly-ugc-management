@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Panel, PanelHead } from "@/components/ui/panel";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -9,6 +9,18 @@ import { isEmptyChart, type ChartRow, type ChartSegment } from "@/lib/executive-
 import { formatCompact, formatCount, formatRupiah, formatRupiahShort } from "@/lib/format";
 
 type Format = (value: number) => string;
+
+const noSubscription = () => () => {};
+
+/**
+ * True once the page runs in the browser. Recharts sizes itself with inline styles: written into
+ * the server's HTML they are dropped by the production CSP (style only from the app's own
+ * stylesheet) and the chart draws at 0 px, while styles React sets in the browser go through the
+ * CSSOM, which the CSP allows. So the chart is drawn after hydration; the server keeps its place.
+ */
+function useInBrowser(): boolean {
+  return useSyncExternalStore(noSubscription, () => true, () => false);
+}
 
 /**
  * What a chart counts, by name. The page is a server component and a function cannot cross into
@@ -38,7 +50,7 @@ export function ChartTooltipBody<K extends string>({
         {segments.map((segment) => (
           <li key={segment.key} className="flex items-center justify-between gap-4">
             <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="size-2 rounded-full" style={{ background: segment.color }} />
+              <span aria-hidden="true" className={`size-2 rounded-full ${segment.swatch}`} />
               {segment.label}
             </span>
             <span className="tabular-nums">{format(row.values[segment.key])}</span>
@@ -121,6 +133,7 @@ export function StackedBarChart<K extends string>({
   const { full: format, axis: axisFormat } = UNIT_FORMATS[unit];
   const [asTable, setAsTable] = useState(false);
   const empty = isEmptyChart(rows);
+  const inBrowser = useInBrowser();
 
   const toggle = empty ? undefined : (
     <button type="button" className={buttonClasses()} onClick={() => setAsTable((shown) => !shown)}>
@@ -139,7 +152,7 @@ export function StackedBarChart<K extends string>({
           <ul aria-label={`Legenda ${title}`} className="flex flex-wrap gap-x-4 gap-y-1 px-5 pb-2 text-[12.5px] text-ink-2">
             {segments.map((segment) => (
               <li key={segment.key} className="inline-flex items-center gap-1.5">
-                <span aria-hidden="true" className="size-2.5 rounded-sm" style={{ background: segment.color }} />
+                <span aria-hidden="true" className={`size-2.5 rounded-sm ${segment.swatch}`} />
                 {segment.label}
               </li>
             ))}
@@ -149,23 +162,25 @@ export function StackedBarChart<K extends string>({
             <ChartTable title={title} rows={rows} segments={segments} format={format} />
           ) : (
             <div className="h-64 px-2 pb-4" aria-hidden="true">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={rows.map((row) => ({ label: row.label, ...row.values, row }))}>
-                  <CartesianGrid vertical={false} stroke="var(--color-rule)" />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
-                  <YAxis tickFormatter={axisFormat} tickLine={false} axisLine={false} fontSize={12} width={72} />
-                  <Tooltip
-                    cursor={{ fill: "var(--color-accent-wash)" }}
-                    content={({ active, payload }) => {
-                      const row = payload?.[0]?.payload?.row as ChartRow<K> | undefined;
-                      return active && row ? <ChartTooltipBody row={row} segments={segments} format={format} /> : null;
-                    }}
-                  />
-                  {segments.map((segment) => (
-                    <Bar key={segment.key} dataKey={segment.key} name={segment.label} stackId="stack" fill={segment.color} />
-                  ))}
-                </BarChart>
-              </ResponsiveContainer>
+              {inBrowser && (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={rows.map((row) => ({ label: row.label, ...row.values, row }))}>
+                    <CartesianGrid vertical={false} stroke="var(--color-rule)" />
+                    <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={12} />
+                    <YAxis tickFormatter={axisFormat} tickLine={false} axisLine={false} fontSize={12} width={72} />
+                    <Tooltip
+                      cursor={{ fill: "var(--color-accent-wash)" }}
+                      content={({ active, payload }) => {
+                        const row = payload?.[0]?.payload?.row as ChartRow<K> | undefined;
+                        return active && row ? <ChartTooltipBody row={row} segments={segments} format={format} /> : null;
+                      }}
+                    />
+                    {segments.map((segment) => (
+                      <Bar key={segment.key} dataKey={segment.key} name={segment.label} stackId="stack" fill={segment.color} />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           )}
         </>

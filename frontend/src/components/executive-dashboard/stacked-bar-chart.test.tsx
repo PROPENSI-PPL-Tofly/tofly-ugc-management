@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 import { SPENDING_SEGMENTS, spendingRows, type MonthSeries } from "@/lib/executive-dashboard";
 import { formatRupiah } from "@/lib/format";
 import { ChartTooltipBody, StackedBarChart } from "./stacked-bar-chart";
@@ -90,6 +91,43 @@ describe("StackedBarChart", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Lihat Grafik" }));
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  // The production CSP takes style only from the app's stylesheet, so an inline style in the
+  // server's HTML is dropped: a chart sized by one would draw at 0 px and a swatch would lose its
+  // colour (OWASP A02:2025).
+  it("sends no inline style in the server's HTML, so the chart survives the production CSP", () => {
+    const html = renderToString(
+      <StackedBarChart
+        title="Spending per Bulan"
+        rows={ROWS}
+        segments={SPENDING_SEGMENTS}
+        unit="rupiah"
+        emptyTitle="Kosong"
+      />,
+    );
+
+    expect(html).not.toMatch(/ style="/);
+    expect(html).toContain("Legenda Spending per Bulan");
+  });
+
+  it("colours each legend swatch with the theme's class for its part, not an inline style", () => {
+    renderChart();
+
+    const legend = screen.getByRole("list", { name: "Legenda Spending per Bulan" });
+    const swatches = within(legend)
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector("[aria-hidden='true']"));
+    expect(swatches.map((swatch) => swatch?.getAttribute("style"))).toEqual([null, null, null]);
+    expect(swatches.map((swatch) => swatch?.classList.contains("bg-accent"))).toEqual([true, false, false]);
+    expect(swatches[1]?.classList.contains("bg-amber")).toBe(true);
+    expect(swatches[2]?.classList.contains("bg-green")).toBe(true);
+  });
+
+  it("draws the chart once it runs in the browser", () => {
+    const { container } = renderChart();
+
+    expect(container.querySelector(".recharts-wrapper")).not.toBeNull();
   });
 
   it("says so instead of drawing an empty axis when no month has anything to stack", () => {
