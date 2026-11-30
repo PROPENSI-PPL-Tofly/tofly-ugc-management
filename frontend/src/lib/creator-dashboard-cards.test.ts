@@ -54,7 +54,7 @@ describe("readCreatorDashboardCards", () => {
   });
 
   // OWASP A01:2025: the earnings card only ever leads within the app, whatever the answer says.
-  it.each(["https://evil.example/creator/payments", "//evil.example", "/\evil.example", "javascript:alert(1)", "", 42])(
+  it.each(["https://evil.example/creator/payments", "//evil.example", "/\\evil.example", "javascript:alert(1)", "", 42])(
     "leads to Pembayaran instead of %s",
     (href) => {
       expect(readCreatorDashboardCards({ ...GOOD, paymentsHref: href })?.paymentsHref).toBe("/creator/payments");

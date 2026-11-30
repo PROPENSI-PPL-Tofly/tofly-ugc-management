@@ -25,7 +25,8 @@ const mockedInvoices = vi.mocked(fetchMyInvoices);
 const mockedCards = vi.mocked(fetchCreatorDashboardCards);
 
 const CARDS = {
-  period: { startDate: "2026-10-01", endDate: "2026-12-31" },
+  // Not ending 31 Dec: the early-end test below checks that date never shows.
+  period: { startDate: "2026-09-01", endDate: "2026-11-30" },
   sent: 3,
   quota: 6,
   earningsEstimate: 12_400_000,

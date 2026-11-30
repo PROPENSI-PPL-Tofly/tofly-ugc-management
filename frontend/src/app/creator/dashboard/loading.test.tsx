@@ -25,7 +25,8 @@ describe("Creator dashboard while loading", () => {
   it("holds the places of the progress and earnings cards, with no numbers", () => {
     render(<CreatorDashboardLoading />);
 
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.queryByText(/d/)).not.toBeInTheDocument();
+    expect(screen.getByText("Konten Terkirim")).toBeInTheDocument();
+    expect(screen.getByText("Estimasi Pendapatan")).toBeInTheDocument();
+    expect(screen.queryByText(/\d/)).not.toBeInTheDocument();
   });
 });
