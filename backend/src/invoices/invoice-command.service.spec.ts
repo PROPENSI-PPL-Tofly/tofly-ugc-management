@@ -47,7 +47,11 @@ describe('InvoiceCommandService', () => {
     invoice_adjustments: {
       create: vi.fn(),
       findMany: vi.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
     },
+    invoice_adjustment_changes: { create: vi.fn() },
     users: { findUnique: vi.fn() },
     audit_logs: { create: vi.fn() },
     $queryRaw: vi.fn(),
@@ -70,6 +74,7 @@ describe('InvoiceCommandService', () => {
       admin_role: 'admin',
     });
     prisma.audit_logs.create.mockResolvedValue({});
+    prisma.invoices.updateMany.mockResolvedValue({ count: 1 });
     prisma.$transaction.mockImplementation(
       (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
     );
@@ -96,10 +101,27 @@ describe('InvoiceCommandService', () => {
       prisma.invoices.upsert.mockResolvedValue({
         id: 'invoice-1',
         status: 'running',
+        version: 6,
       });
       prisma.invoice_adjustments.create.mockResolvedValue(
         adjustmentRow('adj-1', '-1500.50'),
       );
+    });
+
+    // PBI-32 AC 11: whatever the invoice pays moved, so a creator who read it before must read again.
+    it('moves the version of the running invoice it lands on', async () => {
+      const saved = await service.addAdjustment('contract-1', input, 'admin-1');
+
+      expect(prisma.invoices.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({ version: true }),
+        }),
+      );
+      expect(prisma.invoices.updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: 'invoice-1', status: 'running', version: 6 },
+        data: { version: 7 },
+      });
+      expect(saved.version).toBe(7);
     });
 
     // OWASP Top 10:2025 A08 (Software and Data Integrity Failures): one locked transaction.
@@ -171,6 +193,7 @@ describe('InvoiceCommandService', () => {
       const frozen = {
         id: 'invoice-1',
         status: 'finalized',
+        version: 2,
         snapshot: {
           adjustments: [
             {
@@ -199,7 +222,13 @@ describe('InvoiceCommandService', () => {
         expect(saved.invoiceStatus).toBe('finalized');
         expect(prisma.invoice_adjustments.create).toHaveBeenCalledTimes(1);
         const [update] = prisma.invoices.updateMany.mock.calls[0];
-        expect(update.where).toEqual({ id: 'invoice-1', status: 'finalized' });
+        expect(update.where).toEqual({
+          id: 'invoice-1',
+          status: 'finalized',
+          version: 2,
+        });
+        expect(update.data.version).toBe(3);
+        expect(saved.version).toBe(3);
         expect(update.data.snapshot).toMatchObject({
           rawTotal: 2_500 + saved.amount,
           total: 2_500 + saved.amount,
@@ -425,6 +454,21 @@ describe('InvoiceCommandService', () => {
 
     // PBI-23 AC 25: finalizedAt is taken before the last sync (up to 20 s), the adjustments are read
     // after the lock, so only the frozen total itself can say what Finalize froze.
+    // PBI-32 AC 11: the frozen amount is new, so the version the creator acknowledges moves too.
+    it('moves the version with the status, guarded on the version it read', async () => {
+      prisma.invoices.upsert.mockResolvedValue({
+        id: 'invoice-1',
+        status: 'running',
+        version: 3,
+      });
+
+      await service.finalize('contract-1', 'admin-9', TODAY);
+
+      const [{ where, data }] = prisma.invoices.updateMany.mock.calls[0];
+      expect(where).toEqual({ id: 'invoice-1', status: 'running', version: 3 });
+      expect(data.version).toBe(4);
+    });
+
     it('keeps an adjustment saved during the last sync in the total kept from Finalize', async () => {
       prisma.invoice_adjustments.findMany.mockResolvedValue([
         adjustmentRow('before', '10000'),
@@ -1051,6 +1095,7 @@ describe('InvoiceCommandService', () => {
       return {
         id: 'invoice-1',
         status,
+        version: 4,
         snapshot,
         contracts: {
           creators: {
@@ -1089,8 +1134,11 @@ describe('InvoiceCommandService', () => {
       );
       // Still Final: only the snapshot moves, and only while nobody has acknowledged it.
       const [{ where, data }] = prisma.invoices.updateMany.mock.calls[0];
-      expect(where).toEqual({ id: 'invoice-1', status: 'finalized' });
-      expect(Object.keys(data)).toEqual(['snapshot']);
+      // The version moves with it, so a creator who read the old line is told to read again.
+      expect(where).toEqual({ id: 'invoice-1', status: 'finalized', version: 4 });
+      expect(Object.keys(data).sort()).toEqual(['snapshot', 'version']);
+      expect(data.version).toBe(5);
+      expect(result.version).toBe(5);
       expect(data.snapshot.penalty.amount).toBe(10_000);
       expect(data.snapshot.total).toBe(1_040_000);
       expect(data.snapshot.finalizedTotal).toBe(1_020_000);
@@ -1336,6 +1384,358 @@ describe('InvoiceCommandService', () => {
       await expect(
         service.correctLine('contract-1', PENALTY, REMOVE, 'admin-9', NOW),
       ).rejects.toBe(failure);
+    });
+  });
+
+  // PBI-32 (32.2): an adjustment edited or deleted under the contract lock, with its history row
+  // and its Log Aktivitas entry landing with it or not at all (OWASP A08, A09:2025).
+  describe('changing an adjustment', () => {
+    const NOW = new Date('2026-11-30T05:00:00.000Z');
+    const EDIT = { amount: 150_000, reason: 'Nominal event dikoreksi' };
+    const saved = {
+      id: 'adj-1',
+      amount: new Prisma.Decimal('200000'),
+      reason: 'Bonus event',
+      actor_user_id: 'admin-1',
+      created_at: new Date('2026-11-01T02:00:00.000Z'),
+    };
+
+    /** Fixed rate 1.000.000 + the 200.000 adjustment = 1.200.000. */
+    function frozen() {
+      return {
+        fixedRate: { amount: 1_000_000, status: 'calculated', lines: [] },
+        additionalContent: { amount: 0, status: 'calculated', lines: [] },
+        performanceBonus: { amount: 0, status: 'calculated', lines: [] },
+        penalty: { amount: 0, status: 'calculated', lines: [] },
+        adjustments: [
+          {
+            id: 'adj-1',
+            amount: 200_000,
+            reason: 'Bonus event',
+            actorId: 'admin-1',
+            createdAt: '2026-11-01T02:00:00.000Z',
+          },
+        ],
+        rawTotal: 1_200_000,
+        total: 1_200_000,
+        floored: false,
+        finalizedAt: '2026-11-20T03:00:00.000Z',
+        finalizedTotal: 1_200_000,
+      };
+    }
+
+    function invoiceRow(status: string, snapshot: unknown = null) {
+      return {
+        id: 'invoice-1',
+        status,
+        version: 4,
+        snapshot,
+        contracts: {
+          creators: {
+            id: 'creator-1',
+            first_name: 'Rangga',
+            middle_name: null,
+            last_name: 'Pratama',
+          },
+        },
+      };
+    }
+
+    const edit = () =>
+      service.updateAdjustment('contract-1', 'adj-1', EDIT, 'admin-9', NOW);
+    const remove = () =>
+      service.deleteAdjustment('contract-1', 'adj-1', 'admin-9', NOW);
+
+    beforeEach(() => {
+      prisma.contracts.findUnique.mockResolvedValue({ id: 'contract-1' });
+      prisma.invoices.findUnique.mockResolvedValue(invoiceRow('running'));
+      prisma.invoice_adjustments.findFirst.mockResolvedValue(saved);
+      prisma.invoice_adjustments.update.mockResolvedValue({
+        ...saved,
+        amount: new Prisma.Decimal('150000'),
+        reason: EDIT.reason,
+      });
+      prisma.invoice_adjustments.delete.mockResolvedValue(saved);
+      prisma.invoice_adjustment_changes.create.mockResolvedValue({});
+    });
+
+    it('locks the contract before it reads the invoice', async () => {
+      await edit();
+
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: 'ReadCommitted',
+      });
+      expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.invoices.findUnique.mock.invocationCallOrder[0],
+      );
+    });
+
+    // OWASP Top 10:2025 A01 (Broken Access Control): the adjustment is looked up within the
+    // invoice named by the path, so another invoice's id finds nothing.
+    it('edits an adjustment of the running invoice, keeping who recorded it, and moves its version', async () => {
+      const result = await edit();
+
+      expect(prisma.invoice_adjustments.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'adj-1', invoice_id: 'invoice-1' },
+        }),
+      );
+      const [{ where, data }] = prisma.invoice_adjustments.update.mock.calls[0];
+      expect(where).toEqual({ id: 'adj-1' });
+      expect(Object.keys(data).sort()).toEqual(['amount', 'reason']);
+      expect(data.amount.toFixed(2)).toBe('150000.00');
+      expect(data.reason).toBe(EDIT.reason);
+      expect(prisma.invoices.updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: 'invoice-1', status: 'running', version: 4 },
+        data: { version: 5 },
+      });
+      expect(result).toEqual({
+        invoiceStatus: 'accruing',
+        version: 5,
+        adjustment: {
+          id: 'adj-1',
+          amount: 150_000,
+          reason: EDIT.reason,
+          actorId: 'admin-1',
+          createdAt: '2026-11-01T02:00:00.000Z',
+        },
+        snapshot: null,
+      });
+    });
+
+    it('keeps the edit in the adjustment history with both amounts, the reason, who and when (AC 8)', async () => {
+      await edit();
+
+      const [{ data }] = prisma.invoice_adjustment_changes.create.mock.calls[0];
+      expect(data).toMatchObject({
+        invoice_id: 'invoice-1',
+        adjustment_id: 'adj-1',
+        action: 'updated',
+        reason: EDIT.reason,
+        actor_user_id: 'admin-9',
+        created_at: NOW,
+      });
+      expect(data.old_amount.toFixed(2)).toBe('200000.00');
+      expect(data.new_amount.toFixed(2)).toBe('150000.00');
+    });
+
+    it('writes the edit to Log Aktivitas after the change', async () => {
+      await edit();
+
+      expect(prisma.audit_logs.create).toHaveBeenCalledExactlyOnceWith({
+        data: {
+          actor_user_id: 'admin-9',
+          actor_name: 'Rani',
+          actor_role: 'admin',
+          category: 'invoice_pembayaran',
+          action: 'invoice_adjustment_updated',
+          target_type: 'invoice',
+          target_id: 'invoice-1',
+          target_label: 'Invoice Rangga Pratama',
+          creator_id: 'creator-1',
+          old_values: { amount: 200_000 },
+          new_values: { amount: 150_000 },
+          note: 'Penyesuaian: Nominal event dikoreksi',
+        },
+      });
+      expect(
+        prisma.audit_logs.create.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(
+        prisma.invoice_adjustments.update.mock.invocationCallOrder[0],
+      );
+    });
+
+    // AC 9: the total the creator sees moves at once, and the total from Finalize never does.
+    it('edits an adjustment of a Final invoice in its snapshot and moves the total', async () => {
+      prisma.invoices.findUnique.mockResolvedValue(
+        invoiceRow('finalized', frozen()),
+      );
+
+      const result = await edit();
+
+      const [{ where, data }] = prisma.invoices.updateMany.mock.calls[0];
+      expect(where).toEqual({ id: 'invoice-1', status: 'finalized', version: 4 });
+      expect(data.version).toBe(5);
+      expect(data.snapshot.adjustments).toEqual([
+        expect.objectContaining({ id: 'adj-1', amount: 150_000, reason: EDIT.reason }),
+      ]);
+      expect(data.snapshot.total).toBe(1_150_000);
+      expect(data.snapshot.finalizedTotal).toBe(1_200_000);
+      expect(result).toMatchObject({
+        invoiceStatus: 'finalized',
+        version: 5,
+        snapshot: data.snapshot,
+      });
+      expect(prisma.audit_logs.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          old_values: { amount: 200_000, total: 1_200_000 },
+          new_values: { amount: 150_000, total: 1_150_000 },
+        }),
+      });
+    });
+
+    it('deletes an adjustment of a Final invoice and takes it out of the snapshot', async () => {
+      prisma.invoices.findUnique.mockResolvedValue(
+        invoiceRow('finalized', frozen()),
+      );
+
+      const result = await remove();
+
+      expect(prisma.invoice_adjustments.delete).toHaveBeenCalledWith({
+        where: { id: 'adj-1' },
+      });
+      const [{ data }] = prisma.invoices.updateMany.mock.calls[0];
+      expect(data.snapshot.adjustments).toEqual([]);
+      expect(data.snapshot.total).toBe(1_000_000);
+      expect(result).toEqual({
+        invoiceStatus: 'finalized',
+        version: 5,
+        adjustment: null,
+        snapshot: data.snapshot,
+      });
+    });
+
+    // The history keeps what the deleted adjustment was for: a delete asks for no reason of its own.
+    it('keeps the delete in the history with the amount it took away and its own reason', async () => {
+      await remove();
+
+      const [{ data }] = prisma.invoice_adjustment_changes.create.mock.calls[0];
+      expect(data).toMatchObject({
+        adjustment_id: 'adj-1',
+        action: 'deleted',
+        new_amount: null,
+        reason: 'Bonus event',
+        actor_user_id: 'admin-9',
+      });
+      expect(data.old_amount.toFixed(2)).toBe('200000.00');
+      expect(prisma.audit_logs.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: 'invoice_adjustment_deleted',
+          old_values: { amount: 200_000 },
+          new_values: { amount: null },
+          note: 'Penyesuaian dihapus: Bonus event',
+        }),
+      });
+    });
+
+    it('deletes an adjustment of a running invoice without a snapshot to move', async () => {
+      const result = await remove();
+
+      expect(prisma.invoices.updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: 'invoice-1', status: 'running', version: 4 },
+        data: { version: 5 },
+      });
+      expect(result).toEqual({
+        invoiceStatus: 'accruing',
+        version: 5,
+        adjustment: null,
+        snapshot: null,
+      });
+    });
+
+    it('stamps the change with the current moment when none is given', async () => {
+      const before = Date.now();
+
+      await service.deleteAdjustment('contract-1', 'adj-1', 'admin-9');
+
+      const [{ data }] = prisma.invoice_adjustment_changes.create.mock.calls[0];
+      expect(data.created_at.getTime()).toBeGreaterThanOrEqual(before);
+    });
+
+    // OWASP Top 10:2025 A01 (Broken Access Control): an id from another invoice is not found.
+    it.each([
+      ['edit', edit],
+      ['delete', remove],
+    ])('answers 404 to %s an adjustment this invoice does not hold, writing nothing', async (_name, act) => {
+      prisma.invoice_adjustments.findFirst.mockResolvedValue(null);
+
+      const error = await rejection(act());
+
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect((error as NotFoundException).getResponse()).toEqual({
+        code: 'ADJUSTMENT_NOT_FOUND',
+        message: 'Penyesuaian tidak ditemukan',
+      });
+      expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
+      expect(prisma.invoice_adjustment_changes.create).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for a contract with no invoice yet: it has no adjustment', async () => {
+      prisma.invoices.findUnique.mockResolvedValue(null);
+
+      const error = await rejection(edit());
+
+      expect((error as NotFoundException).getResponse()).toMatchObject({
+        code: 'ADJUSTMENT_NOT_FOUND',
+      });
+    });
+
+    it('answers 404 for a contract that does not exist', async () => {
+      prisma.invoices.findUnique.mockResolvedValue(null);
+      prisma.contracts.findUnique.mockResolvedValue(null);
+
+      const error = await rejection(remove());
+
+      expect((error as NotFoundException).getResponse()).toMatchObject({
+        code: 'CONTRACT_NOT_FOUND',
+      });
+    });
+
+    // AC 12: once the creator acknowledged, nothing they accepted moves.
+    it.each([
+      ['creator_acked', 'INVOICE_ALREADY_ACKNOWLEDGED'],
+      ['payment_uploaded', 'INVOICE_ALREADY_ACKNOWLEDGED'],
+      ['paid', 'INVOICE_ALREADY_ACKNOWLEDGED'],
+      ['cancelled', 'INVOICE_CANCELLED'],
+    ])('refuses a %s invoice with %s and writes nothing', async (status, code) => {
+      prisma.invoices.findUnique.mockResolvedValue(invoiceRow(status, frozen()));
+
+      for (const attempt of [edit(), remove()]) {
+        const error = await rejection(attempt);
+        expect(error).toBeInstanceOf(ConflictException);
+        expect((error as ConflictException).getResponse()).toMatchObject({ code });
+      }
+      expect(prisma.invoice_adjustments.update).not.toHaveBeenCalled();
+      expect(prisma.invoice_adjustments.delete).not.toHaveBeenCalled();
+      expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
+      expect(prisma.audit_logs.create).not.toHaveBeenCalled();
+    });
+
+    // The version is claimed first: when the creator acknowledged in between, nothing else is written.
+    it('refuses with 409 when the creator acknowledged between the read and the write', async () => {
+      prisma.invoices.findUnique.mockResolvedValue(
+        invoiceRow('finalized', frozen()),
+      );
+      prisma.invoices.updateMany.mockResolvedValue({ count: 0 });
+
+      const error = await rejection(edit());
+
+      expect((error as ConflictException).getResponse()).toEqual({
+        code: 'INVOICE_ALREADY_ACKNOWLEDGED',
+        message: 'Invoice sudah di-acknowledge',
+      });
+      expect(prisma.invoice_adjustments.update).not.toHaveBeenCalled();
+      expect(prisma.invoice_adjustment_changes.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a Final invoice whose snapshot cannot be read', async () => {
+      prisma.invoices.findUnique.mockResolvedValue(
+        invoiceRow('finalized', { total: 5 }),
+      );
+
+      const error = await rejection(remove());
+
+      expect((error as ConflictException).getResponse()).toMatchObject({
+        code: 'INVOICE_SNAPSHOT_UNREADABLE',
+      });
+      expect(prisma.invoice_adjustments.delete).not.toHaveBeenCalled();
+    });
+
+    it('fails the change when its entry cannot be written, so it rolls back', async () => {
+      const failure = new Error('log failed');
+      prisma.audit_logs.create.mockRejectedValue(failure);
+
+      await expect(edit()).rejects.toBe(failure);
     });
   });
 });
