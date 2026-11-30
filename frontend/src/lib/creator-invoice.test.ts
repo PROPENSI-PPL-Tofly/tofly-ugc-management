@@ -545,3 +545,31 @@ describe("totalLabel for an invoice an early end cancelled", () => {
     expect(totalNote("cancelled")).toBeNull();
   });
 });
+
+// PBI-32 (32.4): an edit or a delete of an adjustment is told where it happened, by time (AC 8).
+describe("invoiceActivity with adjustment changes", () => {
+  it("weaves each edit and delete in with the steps and the comments, by time", () => {
+    const entries = invoiceActivity(
+      aCreatorInvoice({
+        reachedAt: { finalized: "2026-11-20T03:00:00Z", creator_acked: null, payment_uploaded: null, paid: null },
+        adjustmentChanges: [
+          {
+            id: "late",
+            action: "deleted",
+            oldAmount: 200000,
+            newAmount: null,
+            reason: "Bonus event",
+            actorName: null,
+            createdAt: "2026-11-22T03:00:00Z",
+          },
+        ],
+        comments: [
+          { id: "c", authorName: "Salsa", authorRole: "creator", text: "Halo", createdAt: "2026-11-21T03:00:00Z" },
+        ],
+      }),
+    );
+
+    expect(entries.map((entry) => entry.id)).toEqual(["finalized", "c", "adjustment-late"]);
+    expect(entries[2].text).toBe("Penyesuaian +Rp200.000 dihapus · Admin. Alasan: Bonus event");
+  });
+});

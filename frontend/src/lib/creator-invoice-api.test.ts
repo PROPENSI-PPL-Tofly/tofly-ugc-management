@@ -238,3 +238,36 @@ describe("isRawCreatorInvoices", () => {
     expect(isRawCreatorInvoices(body)).toBe(false);
   });
 });
+
+// PBI-32 (32.4): the creator sees every edit and delete of an adjustment too (AC 8), with no admin named.
+describe("toCreatorInvoices with adjustment changes", () => {
+  it("reads them for the creator's Aktivitas", () => {
+    const change = {
+      id: "a1",
+      action: "updated",
+      oldAmount: 200000,
+      newAmount: 150000,
+      reason: "Salah hitung",
+      createdAt: "2026-11-25T03:00:00Z",
+    };
+
+    expect(only({ ...RAW_MY_RUNNING, adjustmentChanges: [change] }).adjustmentChanges).toEqual([
+      { ...change, actorName: null },
+    ]);
+  });
+
+  it("reads none from an answer that sends none", () => {
+    expect(only(RAW_MY_RUNNING).adjustmentChanges).toEqual([]);
+  });
+});
+
+// PBI-32 (32.4): the version the creator opened, sent back with the acknowledgement (AC 11).
+describe("toCreatorInvoices, the invoice's version", () => {
+  it("reads the version the API sends", () => {
+    expect(only({ ...RAW_MY_RUNNING, version: 4 }).version).toBe(4);
+  });
+
+  it.each([undefined, "4", -1, 1.5])("reads no version from %j", (version) => {
+    expect(only({ ...RAW_MY_RUNNING, version }).version).toBeUndefined();
+  });
+});

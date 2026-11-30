@@ -4,14 +4,16 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CharLimit } from "@/components/ui/char-limit";
 import {
+  ACKNOWLEDGED_MEANWHILE,
   adjustmentAmount,
   adjustmentLabel,
   REASON_MAX_LENGTH,
   validateAdjustment,
   type AdjustmentDraft,
   type AdjustmentErrors,
+  type AdjustmentLine,
 } from "@/lib/invoice-adjustment";
-import { addInvoiceAdjustment } from "@/lib/invoice-actions.server";
+import { addInvoiceAdjustment, updateInvoiceAdjustment } from "@/lib/invoice-actions.server";
 
 /**
  * The manual adjustment form (PBI-12, subtask 12.2): an amount and a reason, both mandatory,
@@ -24,15 +26,29 @@ import { addInvoiceAdjustment } from "@/lib/invoice-actions.server";
  */
 export function AdjustmentForm({
   contractId,
+  editing,
   onClose,
   onMutated,
+  onStale,
 }: Readonly<{
   contractId: string;
+  /**
+   * The adjustment "Ubah" opened the form on (PBI-32, 32.4): filled with what it holds and saved
+   * in its place, under the same rules as adding one (AC 6). Left out, the form adds one.
+   */
+  editing?: AdjustmentLine;
   onClose: () => void;
   /** The adjustment was accepted; the invoice reads again. */
   onMutated: () => void;
+  /**
+   * The creator acknowledged while the form was open (AC 12), with what the admin is told: the
+   * host reads the invoice again, so its moves go rather than staying until the table does.
+   */
+  onStale?: (message: string) => void;
 }>) {
-  const [draft, setDraft] = useState<AdjustmentDraft>({ amount: "", reason: "" });
+  const [draft, setDraft] = useState<AdjustmentDraft>(
+    editing ? { amount: String(editing.amount), reason: editing.reason } : { amount: "", reason: "" },
+  );
   const [errors, setErrors] = useState<AdjustmentErrors>({});
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,7 +72,9 @@ export function AdjustmentForm({
     setBusy(true);
     setRefusal(null);
     try {
-      const outcome = await addInvoiceAdjustment(contractId, draft);
+      const outcome = await (editing
+        ? updateInvoiceAdjustment(contractId, editing.id, draft)
+        : addInvoiceAdjustment(contractId, draft));
       if (outcome.ok) {
         onMutated();
         return;
@@ -66,6 +84,7 @@ export function AdjustmentForm({
         setErrors(outcome.fieldErrors);
       } else {
         setRefusal(outcome.message);
+        if (outcome.code === ACKNOWLEDGED_MEANWHILE) onStale?.(outcome.message);
       }
     } catch {
       setRefusal("Permintaan tidak dapat diproses. Coba lagi.");
@@ -77,7 +96,7 @@ export function AdjustmentForm({
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-4 border-y border-rule py-4">
       <h3 id={titleId} className="text-[13px] font-bold">
-        Tambah Penyesuaian
+        {editing ? "Ubah Penyesuaian" : "Tambah Penyesuaian"}
       </h3>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5 text-[13px]">
@@ -146,7 +165,7 @@ export function AdjustmentForm({
           Batal
         </Button>
         <Button onClick={submit} disabled={busy}>
-          Tambahkan
+          {editing ? "Simpan" : "Tambahkan"}
         </Button>
       </div>
     </section>

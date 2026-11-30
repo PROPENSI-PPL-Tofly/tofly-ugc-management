@@ -9,6 +9,7 @@ import type {
   BonusPlatform,
   BonusTierRule,
   InvoiceBreakdown,
+  LineCorrection,
   PerformanceBonusLine,
 } from "./invoice-breakdown";
 import {
@@ -25,6 +26,7 @@ import { periodRange } from "./deadline-period";
 import { DATA_STATE_LABELS, type DataState } from "./link-performance";
 import { readActorName } from "./admin-actor";
 import type { AdjustmentLine } from "./invoice-adjustment";
+import { readAdjustmentChanges } from "./adjustment-change";
 import { readRateChanges } from "./rate-change";
 import { paymentOf, type RawInvoicePayment } from "./invoice-payment-api";
 
@@ -34,6 +36,8 @@ export interface RawInvoiceLine {
   contentName: string;
   amount: number;
   basis: Record<string, number | string>;
+  /** Sent by 32.1 on a corrected penalty or bonus line; read only through readLineCorrection. */
+  correction?: unknown;
 }
 
 /** One part of an invoice; the amount is null while it waits for data or for a formula. */
@@ -114,6 +118,24 @@ export interface RawRateFormula {
   >;
 }
 
+/**
+ * The correction a penalty or bonus line stands under (PBI-32, 32.1), keeping only what the
+ * Rincian says: the frozen amount, the reason and when. Who made it stays out; a broken one is
+ * read as none, so it costs its label and not the page.
+ */
+function readLineCorrection(raw: unknown): { correction?: LineCorrection } {
+  const { systemAmount, reason, correctedAt } = (raw ?? {}) as Record<string, unknown>;
+  if (
+    typeof systemAmount !== "number" ||
+    typeof reason !== "string" ||
+    typeof correctedAt !== "string" ||
+    Number.isNaN(Date.parse(correctedAt))
+  ) {
+    return {};
+  }
+  return { correction: { systemAmount, reason, correctedAt } };
+}
+
 /** One creator's invoice as GET /invoices/:creatorId answers it, for the breakdown popups. */
 export interface RawInvoiceDetail extends RawInvoiceRow {
   /** The Admin who finalized it (PBI-23, 23.10); null when not finalized or not recorded. */
@@ -124,6 +146,8 @@ export interface RawInvoiceDetail extends RawInvoiceRow {
   formula: RawRateFormula | null;
   /** Sent by 16.1; read only through readRateChanges. */
   rateChanges?: unknown;
+  /** Sent by 32.2 (assumed until merged); read only through readAdjustmentChanges. */
+  adjustmentChanges?: unknown;
 }
 
 /** The page's state as the query GET /invoices reads: the filters that are applied, the page and its size. */
@@ -292,6 +316,7 @@ export function toInvoiceBreakdown(raw: RawInvoiceDetail): InvoiceBreakdown {
     ...(finalizedTotal !== undefined && { finalizedTotal }),
     creatorName: raw.creatorName,
     rateChanges: readRateChanges(raw.rateChanges),
+    adjustmentChanges: readAdjustmentChanges(raw.adjustmentChanges),
     fixed: {
       period: {
         number: raw.periodNumber,
@@ -325,6 +350,7 @@ export function toInvoiceBreakdown(raw: RawInvoiceDetail): InvoiceBreakdown {
         tier: basisNumber(line, "tier"),
         amount: line.amount,
         ...lineSource(line),
+        ...readLineCorrection(line.correction),
       })),
       total: performanceBonus.amount ?? 0,
       performance: performanceBonus.status === "waiting_for_data" ? "waiting" : "ready",
@@ -346,6 +372,7 @@ export function toInvoiceBreakdown(raw: RawInvoiceDetail): InvoiceBreakdown {
           // contract is running; past its end the backend stops counting.
           ongoing:
             line.basis.handedIn === "no" && daysLate < cap && raw.contract.status === "active",
+          ...readLineCorrection(line.correction),
         };
       }),
       total: penalty.amount ?? 0,

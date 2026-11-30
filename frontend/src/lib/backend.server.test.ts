@@ -9,7 +9,7 @@ vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers(incoming.current)),
 }));
 
-import { backendDelete, backendPostForm } from "./backend.server";
+import { backendDelete, backendPatch, backendPostForm } from "./backend.server";
 
 const PATH = "/invoices/11111111-1111-4111-8111-111111111111/payment-proof";
 
@@ -131,6 +131,57 @@ describe("backendDelete", () => {
     vi.stubEnv("BACKEND_URL", "");
 
     await expect(backendDelete(ACCOUNT)).rejects.toThrow("BACKEND_URL is not configured");
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+});
+
+// PBI-32 (32.4): "Ubah" on an adjustment sends its new amount and reason as a PATCH.
+describe("backendPatch", () => {
+  const ADJUSTMENT = "/invoices/11111111-1111-4111-8111-111111111111/adjustments/22222222-2222-4222-8222-222222222222";
+
+  beforeEach(() => {
+    vi.stubEnv("BACKEND_URL", "http://localhost:3001/");
+    sessionCookies.push({ name: "__session", value: "abc" });
+    incoming.current = { origin: "http://localhost:3000", "sec-fetch-site": "same-origin" };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    sessionCookies.length = 0;
+    incoming.current = {};
+  });
+
+  it("patches the backend path with a JSON body, never from a cache", async () => {
+    await backendPatch(ADJUSTMENT, { amount: 150000, reason: "Koreksi" });
+
+    const [url, init] = vi.mocked(globalThis.fetch).mock.calls[0];
+    expect(url).toBe(`http://localhost:3001${ADJUSTMENT}`);
+    expect(init).toMatchObject({
+      method: "PATCH",
+      cache: "no-store",
+      body: JSON.stringify({ amount: 150000, reason: "Koreksi" }),
+    });
+  });
+
+  // A state change: the backend refuses it without the browser's own origin (assertSameOrigin).
+  it("carries the browser's session, its origin headers and the JSON content type", async () => {
+    await backendPatch(ADJUSTMENT, {});
+
+    const [, init] = vi.mocked(globalThis.fetch).mock.calls[0];
+    expect(init?.headers).toEqual({
+      "content-type": "application/json",
+      origin: "http://localhost:3000",
+      "sec-fetch-site": "same-origin",
+      cookie: "__session=abc",
+    });
+  });
+
+  it("refuses to send anything when the backend address is not configured", async () => {
+    vi.stubEnv("BACKEND_URL", "");
+
+    await expect(backendPatch(ADJUSTMENT, {})).rejects.toThrow("BACKEND_URL is not configured");
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });

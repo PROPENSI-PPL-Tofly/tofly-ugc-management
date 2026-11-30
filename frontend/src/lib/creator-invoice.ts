@@ -7,6 +7,7 @@
 // older than finalizedTotal adds them up; everything else shows what the admin froze as it came.
 
 import { ADMIN_LABEL } from "./admin-actor";
+import { adjustmentChangeEvents, type AdjustmentChange } from "./adjustment-change";
 import type { AdjustmentLine } from "./invoice-adjustment";
 import { INVOICE_STATUS_LABELS, type InvoiceStatus } from "./invoice";
 import type { InvoiceBreakdown } from "./invoice-breakdown";
@@ -77,6 +78,18 @@ export interface CreatorInvoice {
   comments: InvoiceComment[];
   /** Every change of the fixed rate while the invoice ran (PBI-16). */
   rateChanges?: RateChange[];
+  /** Every edit and delete of an adjustment (PBI-32, 32.4). */
+  adjustmentChanges?: AdjustmentChange[];
+  /**
+   * Which version of the invoice is on screen (PBI-32, 32.4): sent back with the acknowledgement,
+   * so a total an admin changed after it was opened is never acknowledged (AC 11).
+   */
+  version?: number;
+}
+
+/** A version the API would take: a whole number, zero or more. */
+export function isInvoiceVersion(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
 /** A failed read of the creator's invoices, with the HTTP status that says why. */
@@ -321,7 +334,13 @@ export function invoiceActivity(
   }));
 
   // A stable sort keeps this order among entries of the same moment: every step ahead of a comment.
-  return [...events, ...adjustments, ...rateChangeEvents(invoice.rateChanges), ...comments].sort(
+  return [
+    ...events,
+    ...adjustments,
+    ...rateChangeEvents(invoice.rateChanges),
+    ...adjustmentChangeEvents(invoice.adjustmentChanges),
+    ...comments,
+  ].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   );
 }
@@ -332,5 +351,7 @@ export const CREATOR_REFUSALS = {
   FORBIDDEN: "Akses ditolak",
   INVOICE_NOT_FOUND: "Invoice tidak ditemukan.",
   INVALID_INVOICE_TRANSITION: "Status invoice sudah berubah. Muat ulang halaman untuk melihat status terbaru.",
+  // PBI-32 (32.4, AC 11): an admin changed the invoice after the creator opened it.
+  INVOICE_CHANGED: "Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.",
   GENERIC: "Permintaan tidak dapat diproses. Coba lagi.",
 } as const;

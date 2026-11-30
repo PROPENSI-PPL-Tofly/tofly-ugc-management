@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { InvoiceBreakdown } from "@/lib/invoice-breakdown";
 import type { BreakdownStatus } from "./breakdown-popup";
-import { BreakdownPopup } from "./breakdown-popup";
+import { BreakdownLines, BreakdownPopup } from "./breakdown-popup";
 
 const BREAKDOWN: InvoiceBreakdown = {
   creatorName: "Rangga Pratama",
@@ -298,5 +298,37 @@ describe("BreakdownPopup", () => {
       expect(screen.queryByRole("button", { name: "Coba lagi" })).not.toBeInTheDocument();
       expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
     });
+  });
+});
+
+// PBI-32 (32.4): the creator's Rincian says which lines an admin corrected, and why (AC 10).
+describe("BreakdownLines, a corrected line", () => {
+  const CORRECTED: InvoiceBreakdown = {
+    ...BREAKDOWN,
+    penalty: {
+      lines: [
+        {
+          ...BREAKDOWN.penalty.lines[0],
+          amount: 0,
+          correction: { systemAmount: 150000, reason: "Telat karena server down", correctedAt: "2026-11-25T03:00:00Z" },
+        },
+      ],
+      total: 0,
+    },
+  };
+
+  it("labels it Disesuaikan Admin with the reason under it, for the creator", () => {
+    render(<BreakdownLines kind="penalty" breakdown={CORRECTED} onOpenContent={vi.fn()} audience="creator" />);
+
+    const line = screen.getByRole("listitem");
+    expect(within(line).getByText("Disesuaikan Admin")).toBeInTheDocument();
+    expect(line).toHaveTextContent("Alasan: Telat karena server down");
+  });
+
+  // The admin's own wording (Diubah Admin, with the frozen amount) is 32.3's.
+  it("adds no creator label on the admin's side", () => {
+    render(<BreakdownLines kind="penalty" breakdown={CORRECTED} onOpenContent={vi.fn()} />);
+
+    expect(screen.queryByText("Disesuaikan Admin")).not.toBeInTheDocument();
   });
 });

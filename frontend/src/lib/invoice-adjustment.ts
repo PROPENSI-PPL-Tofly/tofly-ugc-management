@@ -151,7 +151,16 @@ export const REFUSAL_MESSAGES = {
     "Bonus performa masih menunggu data. Konfirmasi untuk mengunci bonus yang sudah terukur.",
   CONTRACT_NOT_FOUND: "Invoice tidak ditemukan.",
   INVOICE_NOT_FOUND: "Invoice tidak ditemukan.",
+  // PBI-32 (32.4): editing or deleting an adjustment.
+  INVOICE_ALREADY_ACKNOWLEDGED: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+  ADJUSTMENT_NOT_FOUND: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
 } as const;
+
+/**
+ * The refusal that says the creator acknowledged while the admin's panel was open (AC 12): the
+ * invoice on screen is out of date, so the host reads it again and its moves go.
+ */
+export const ACKNOWLEDGED_MEANWHILE: keyof typeof REFUSAL_MESSAGES = "INVOICE_ALREADY_ACKNOWLEDGED";
 
 /** The admin's words for a refusal code, or null for one this page does not know. */
 export function refusalMessage(code: string | undefined): string | null {

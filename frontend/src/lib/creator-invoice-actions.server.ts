@@ -11,7 +11,7 @@
 // checks them all again — it alone knows whose invoice this is.
 
 import { backendPost } from "./backend.server";
-import { CREATOR_REFUSALS, validateComment, type InvoiceComment } from "./creator-invoice";
+import { CREATOR_REFUSALS, isInvoiceVersion, validateComment, type InvoiceComment } from "./creator-invoice";
 import { toSavedComment } from "./creator-invoice-api";
 import { isUuid } from "./creator-detail";
 import { currentRole } from "./session.server";
@@ -95,8 +95,8 @@ async function post(contractId: string, action: string, body: unknown = {}): Pro
 }
 
 /** A move whose acceptance carries nothing the page reads. */
-async function move(contractId: string, action: string): Promise<CreatorMoveOutcome> {
-  const answer = await post(contractId, action);
+async function move(contractId: string, action: string, body: unknown = {}): Promise<CreatorMoveOutcome> {
+  const answer = await post(contractId, action, body);
   if (!(answer instanceof Response)) return answer;
   return answer.ok ? { ok: true } : readRefusal(answer);
 }
@@ -110,9 +110,13 @@ async function json(response: Response): Promise<unknown> {
   }
 }
 
-/** Accepts a finalized invoice as it stands; the backend moves it to creator_acked. */
-export async function acknowledgeInvoice(contractId: string): Promise<CreatorMoveOutcome> {
-  return move(contractId, "acknowledge");
+/**
+ * Accepts a finalized invoice as it stands; the backend moves it to creator_acked. `version` is the
+ * one the creator opened (PBI-32, 32.4): the backend refuses with 409 INVOICE_CHANGED when an admin
+ * changed it since (AC 11). Only a whole number is passed on, since anyone can call this action.
+ */
+export async function acknowledgeInvoice(contractId: string, version?: number): Promise<CreatorMoveOutcome> {
+  return move(contractId, "acknowledge", isInvoiceVersion(version) ? { version } : {});
 }
 
 /** Confirms the money arrived once the proof is in; the backend marks the invoice paid. */

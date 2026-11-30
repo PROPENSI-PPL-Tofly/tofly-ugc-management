@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Pill } from "@/components/ui/pill";
 import {
   BREAKDOWN_TITLES,
   breakdownPopup,
@@ -31,10 +32,16 @@ export function BreakdownLines({
   kind,
   breakdown,
   onOpenContent,
+  audience = "admin",
 }: Readonly<{
   kind: BreakdownKind;
   breakdown: InvoiceBreakdown;
   onOpenContent: (contentId: string) => void;
+  /**
+   * Who reads the lines. The creator is told which ones an admin corrected and why, as
+   * "Disesuaikan Admin" (PBI-32, AC 10); the admin's own wording is 32.3's.
+   */
+  audience?: "admin" | "creator";
 }>) {
   const view = breakdownPopup(kind, breakdown);
 
@@ -79,6 +86,12 @@ export function BreakdownLines({
                       </button>
                     )}
                     <p className="text-xs text-muted">{line.detail}</p>
+                    {audience === "creator" && line.correction ? (
+                      <>
+                        <Pill tone="amber">Disesuaikan Admin</Pill>
+                        <p className="mt-0.5 text-xs text-muted wrap-anywhere">{`Alasan: ${line.correction.reason}`}</p>
+                      </>
+                    ) : null}
                   </div>
                   <span className={`whitespace-nowrap tabular-nums ${TONES[line.tone]}`}>
                     {line.amount}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   ContentDetailPanel,
   type Decision,
@@ -8,12 +8,14 @@ import {
 import { invoiceTitle, type InvoiceRow } from "@/lib/invoice";
 import type { BreakdownKind, InvoiceBreakdown } from "@/lib/invoice-breakdown";
 import { loadInvoiceBreakdown } from "@/lib/invoice-breakdown.server";
+import { canAdjust } from "@/lib/invoice-adjustment";
 import { AdjustmentForm } from "./adjustment-form";
 import { BreakdownPopup, type BreakdownStatus } from "./breakdown-popup";
 import { InvoiceActions } from "./invoice-actions";
 import { InvoiceComments } from "./invoice-comments";
 import { InvoicePaymentSection } from "./invoice-payment-section";
 import { InvoiceRincian } from "./invoice-rincian";
+import { useAdjustmentEdits } from "./use-adjustment-edits";
 
 /** What the admin is told after each move made in Rincian, in the prototype's words. */
 export const ADJUSTED_MESSAGE = "Penyesuaian ditambahkan.";
@@ -34,6 +36,39 @@ interface OpenBreakdown {
   /** Null until it arrives, and when there is none. */
   breakdown: InvoiceBreakdown | null;
   status: BreakdownStatus;
+}
+
+/**
+ * The Rincian with Ubah and Hapus on each adjustment (PBI-32, 32.4) while the invoice can still
+ * move (AC 6, 12). Its own component, so what is being edited lives as long as the panel does and
+ * is gone once it closes.
+ */
+function AdjustableRincian({
+  adjusting,
+  onMoved,
+  ...rincian
+}: Readonly<
+  ComponentProps<typeof InvoiceRincian> & {
+    /** True while Tambah Penyesuaian is open, so only one form is. */
+    adjusting: boolean;
+    onMoved: (message: string) => void;
+  }
+>) {
+  const edits = useAdjustmentEdits({
+    contractId: rincian.row.contractId,
+    editable: canAdjust(rincian.row.invoiceStatus),
+    locked: adjusting,
+    onMutated: onMoved,
+    // Read again like any move, with the refusal as what the admin is told.
+    onStale: onMoved,
+  });
+
+  return (
+    <>
+      <InvoiceRincian {...rincian} adjustmentControls={edits.controls} />
+      {edits.dialog}
+    </>
+  );
 }
 
 /**
@@ -167,7 +202,9 @@ export function useBreakdownPopups({
     };
 
     layers = (
-      <InvoiceRincian
+      <AdjustableRincian
+        adjusting={adjusting}
+        onMoved={moved}
         row={row}
         breakdown={popup.breakdown}
         status={popup.status}
@@ -188,6 +225,7 @@ export function useBreakdownPopups({
               contractId={row.contractId}
               onClose={() => setAdjusting(false)}
               onMutated={() => moved(ADJUSTED_MESSAGE)}
+              onStale={moved}
             />
           ) : null
         }
