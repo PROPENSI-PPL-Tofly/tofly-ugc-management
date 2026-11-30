@@ -76,7 +76,7 @@ describe("audit log categories", () => {
 
 describe("actionsInCategories", () => {
   it("offers every action while no category is picked", () => {
-    expect(actionsInCategories([])).toHaveLength(19);
+    expect(actionsInCategories([])).toHaveLength(21);
   });
 
   // PBI-23 AC 17: the action filter is narrowed by the chosen category.
