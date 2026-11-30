@@ -39,6 +39,10 @@ const PROOF_NOT_UPLOADED = {
   code: 'PAYMENT_PROOF_NOT_UPLOADED',
   message: 'Bukti pembayaran belum diunggah',
 };
+const INVOICE_CHANGED = {
+  code: 'INVOICE_CHANGED',
+  message: 'Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.',
+};
 const ALREADY_PAID = {
   code: 'INVOICE_ALREADY_PAID',
   message: 'Invoice sudah dibayar',
@@ -263,7 +267,10 @@ describe('InvoiceConfirmationService', () => {
     it('fails closed when nothing changed although the invoice still allows the move', async () => {
       const { prisma, service } = stubs('finalized');
       prisma.invoices.updateMany.mockResolvedValue({ count: 0 });
-      prisma.invoices.findUnique.mockResolvedValue({ status: 'finalized' });
+      prisma.invoices.findUnique.mockResolvedValue({
+        status: 'finalized',
+        version: READ_VERSION,
+      });
 
       expect(
         await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
@@ -273,6 +280,48 @@ describe('InvoiceConfirmationService', () => {
           code: 'INVOICE_STATUS_CHANGED',
           message: 'Status invoice berubah. Muat ulang lalu coba lagi.',
         },
+      });
+    });
+
+    // PBI-32 AC 11, OWASP Top 10:2025 A06 (Insecure Design): the creator never accepts an amount
+    // the Admin changed after they read it.
+    it('refuses an invoice changed since the creator read it, before taking a number', async () => {
+      const { prisma, service } = stubs();
+      prisma.contracts.findUnique.mockResolvedValue(
+        contract('finalized', CREATOR, READ_VERSION + 1),
+      );
+
+      expect(
+        await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
+      ).toEqual({ type: ConflictException, body: INVOICE_CHANGED });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the Admin changed the invoice between the read and the move', async () => {
+      const { prisma, service } = stubs('finalized');
+      prisma.invoices.updateMany.mockResolvedValue({ count: 0 });
+      prisma.invoices.findUnique.mockResolvedValue({
+        status: 'finalized',
+        version: READ_VERSION + 1,
+      });
+
+      expect(
+        await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
+      ).toEqual({ type: ConflictException, body: INVOICE_CHANGED });
+      // The move and its number rolled back together.
+      await expect(prisma.$transaction.mock.results[0].value).rejects.toBeDefined();
+    });
+
+    // The version guards the acknowledgement only: the receipt never names one.
+    it('guards the receipt confirmation on its status alone', async () => {
+      const { prisma, service } = stubs('payment_uploaded');
+
+      await service.confirmReceipt(CONTRACT, CREATOR, NOW);
+
+      expect(prisma.invoices.updateMany.mock.calls[0][0].where).toEqual({
+        contract_id: CONTRACT,
+        status: 'payment_uploaded',
       });
     });
   });
