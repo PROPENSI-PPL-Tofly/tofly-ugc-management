@@ -198,8 +198,6 @@ interface InvoiceChangePlan<R> {
 interface InvoiceChange<R> {
   /** Throws why the invoice's state refuses the change. */
   allowed(state: InvoiceState): void;
-  /** Why a contract with no invoice row yet is refused once its state allowed the change. */
-  missing(): Error;
   plan(
     tx: Prisma.TransactionClient,
     invoice: LockedInvoice,
@@ -442,7 +440,6 @@ export class InvoiceCommandService implements InvoiceCommands {
   ): Promise<AdjustmentChangeResult> {
     return this.changeInvoice(contractId, actorUserId, {
       allowed: (state) => state.assertCanChangeAdjustments(),
-      missing: adjustmentNotFound,
       plan: async (tx, invoice) => {
         const saved = await tx.invoice_adjustments.findFirst({
           where: { id: adjustmentId, invoice_id: invoice.id },
@@ -714,8 +711,6 @@ export class InvoiceCommandService implements InvoiceCommands {
   ): Promise<LineCorrectionResult> {
     return this.changeInvoice(contractId, actorUserId, {
       allowed: (state) => state.assertCanCorrectLines(),
-      // Never reached: a contract with no invoice row is running, and its state refuses first.
-      missing: () => this.contractNotFound(),
       plan: async (_tx, invoice) => {
         const snapshot = frozenSnapshot(invoice.snapshot);
         const changed = change(snapshot);
@@ -765,7 +760,9 @@ export class InvoiceCommandService implements InvoiceCommands {
           await this.requireContract(tx, contractId);
           // A contract nobody has adjusted or finalized has no invoice row: it is still running.
           change.allowed(invoiceState('running'));
-          throw change.missing();
+          // Of the changes run here only an adjustment's is open to a running invoice, and a contract
+          // with no row has no adjustment to change.
+          throw adjustmentNotFound();
         }
         change.allowed(invoiceState(invoice.status));
 
