@@ -4,11 +4,11 @@ import type { TaskStatusFilter } from "@/lib/my-tasks";
 
 // One card as the approved design draws it: a label over a large value, on a firmer 1.5px edge.
 // The nearest deadline is the one date among counts, so it sits apart on the navy tile.
-const CARD = "block h-full rounded-(--radius-panel) border-[1.5px] px-[18px] py-4";
+export const CARD = "block h-full rounded-(--radius-panel) border-[1.5px] px-[18px] py-4";
 const COUNT_CARD = `${CARD} border-rule bg-surface shadow-whisper transition-colors hover:border-ink-2 active:bg-surface-2`;
 const DATE_CARD = `${CARD} border-ink bg-ink text-accent-ink`;
-const LABEL = "mb-2 text-xs font-semibold";
-const VALUE = "text-2xl font-extrabold tabular-nums";
+export const LABEL = "mb-2 text-xs font-semibold";
+export const VALUE = "text-2xl font-extrabold tabular-nums";
 
 /**
  * The creator dashboard's summary row (PBI-7, subtask 7.3): one card per status the creator
