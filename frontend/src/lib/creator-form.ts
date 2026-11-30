@@ -7,6 +7,7 @@ import {
   type DeadlinePreview,
 } from "./deadline-schedule";
 import { DEFAULT_BUFFER_DAYS } from "./deadline-buffer";
+import { shiftDay } from "./deadline-period";
 import { formatDate } from "./format";
 
 // The same limits the API enforces (backend new-creator.ts), so the form never lets through
@@ -102,16 +103,23 @@ export function earliestContractEnd(
     .slice(0, 10);
 }
 
-/** The `min`/`max` of the date pickers, so an impossible contract cannot even be picked. */
+/**
+ * The `min`/`max` of the date pickers, so an impossible contract cannot even be picked. A renewal
+ * passes the previous period's end: its start can only fall after it, so two periods never overlap.
+ */
 export function contractDateLimits(
   { contractStart, contractEnd }: ContractPeriod,
   today: string,
   bufferDays: number,
+  previousEnd?: string,
 ) {
+  const dayAfter = previousEnd ? shiftDay(previousEnd, 1) : today;
+  const startMin = dayAfter > today ? dayAfter : today;
+
   return {
-    startMin: today,
+    startMin,
     startMax: contractEnd || undefined,
-    endMin: earliestContractEnd(contractStart, today, bufferDays),
+    endMin: earliestContractEnd(contractStart || startMin, today, bufferDays),
   };
 }
 

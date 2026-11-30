@@ -143,6 +143,7 @@ export function ContractTermsFields({
   onDateChange,
   onBlur,
   fixedRateHint,
+  startAfter,
 }: {
   terms: ContractTermsInput;
   today: string;
@@ -154,8 +155,10 @@ export function ContractTermsFields({
   onBlur: (field: TermField) => void;
   /** What the fixed rate means in this form: a first period's rate, or a renewal's. */
   fixedRateHint: string;
+  /** A renewal's previous end: the start picker blocks every day up to it. */
+  startAfter?: string;
 }) {
-  const limits = contractDateLimits(terms, today, useDeadlineBuffer());
+  const limits = contractDateLimits(terms, today, useDeadlineBuffer(), startAfter);
 
   return (
     <div className="grid gap-3.5 sm:grid-cols-2">
