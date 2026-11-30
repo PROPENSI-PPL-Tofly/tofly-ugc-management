@@ -1,11 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Paging } from '../creators/paging.js';
-import {
-  ADMIN_ACCOUNT_SELECT,
-  adminLabel,
-} from '../contents/content-event-actors.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { adminLabel } from '../contents/content-event-actors.js';
 import type { InvoiceConfirmationFields } from './dto/invoice-confirmation.dto.js';
 import type {
   InvoiceAdjustmentDto,
@@ -17,13 +13,15 @@ import type {
 } from './dto/invoice-list.dto.js';
 import type { InvoiceFilters } from './invoice-filters.js';
 import {
+  INVOICE_LEDGER_REPOSITORY,
+  type InvoiceLedgerRepository,
+} from './invoice-ledger.repository.js';
+import {
   INVOICE_ROSTER_REPOSITORY,
   type InvoiceRosterRepository,
 } from './invoice-roster.repository.js';
 import {
   creatorName,
-  INVOICE_ADJUSTMENT_READ_SELECT,
-  INVOICE_SELECT,
   type InvoiceContractRow,
   invoiceContractStatus,
   type InvoiceCreatorRow,
@@ -49,18 +47,8 @@ import {
   PaymentProofService,
   type PaymentProofReader,
 } from './payment-proof.service.js';
-import { RATE_CHANGES, rateChangeDto, type RateChangeDto } from './rate-change.js';
+import { rateChangeDto, type RateChangeDto } from './rate-change.js';
 import { RATE_FORMULA_SOURCE, type RateFormulaSource } from './rate-formula.js';
-
-/**
- * The database operations this service still makes itself: reads only. Without $transaction,
- * $queryRaw or a write, the reads cannot lock or change an invoice; that is
- * InvoiceCommandService's job. The roster and its content come through InvoiceRosterRepository.
- */
-export type InvoicesClient = Pick<
-  PrismaService,
-  'creators' | 'invoices' | 'invoice_adjustments'
->;
 
 /** What the Rate & Invoicing table needs: one page of invoices with their summary. */
 export interface InvoiceLister {
@@ -190,9 +178,10 @@ function clampPage(asked: number, pageSize: number, total: number) {
 @Injectable()
 export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
   constructor(
-    @Inject(PrismaService) private readonly prisma: InvoicesClient,
     @Inject(INVOICE_ROSTER_REPOSITORY)
     private readonly roster: InvoiceRosterRepository,
+    @Inject(INVOICE_LEDGER_REPOSITORY)
+    private readonly ledger: InvoiceLedgerRepository,
     @Inject(RATE_FORMULA_SOURCE) private readonly formulas: RateFormulaSource,
     @Inject(INVOICE_STATUS_SOURCE)
     private readonly pipeline: InvoiceStatusSource,
@@ -246,10 +235,7 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
     today = new Date(),
     contractId?: string,
   ): Promise<InvoiceDetail | null> {
-    const row = await this.prisma.creators.findUnique({
-      where: { id: creatorId },
-      select: INVOICE_SELECT,
-    });
+    const row = await this.roster.creator(creatorId);
 
     // A contract id names one of this creator's own contracts; any other answers nothing.
     const contract =
@@ -276,10 +262,7 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
     creatorId: string,
     today = new Date(),
   ): Promise<InvoiceView[]> {
-    const row = await this.prisma.creators.findUnique({
-      where: { id: creatorId },
-      select: INVOICE_SELECT,
-    });
+    const row = await this.roster.creator(creatorId);
     if (!row || row.contracts.length === 0) return [];
 
     const invoices = await this.views(row, row.contracts, today);
@@ -419,21 +402,7 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
   private async lifecycleForContracts(
     contractIds: string[],
   ): Promise<Map<string, SavedLifecycle>> {
-    const persisted = await this.prisma.invoices.findMany({
-      where: { contract_id: { in: contractIds } },
-      select: {
-        contract_id: true,
-        snapshot: true,
-        acknowledged_at: true,
-        paid_at: true,
-        finalizer: { select: ADMIN_ACCOUNT_SELECT },
-        adjustments: {
-          select: INVOICE_ADJUSTMENT_READ_SELECT,
-          orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
-        },
-        rate_changes: RATE_CHANGES,
-      },
-    });
+    const persisted = await this.ledger.lifecycleOf(contractIds);
 
     const result = new Map<string, SavedLifecycle>();
 
@@ -456,16 +425,7 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
   ): Promise<Map<string, SavedListing>> {
     if (contractIds.length === 0) return new Map();
 
-    const saved = await this.prisma.invoices.findMany({
-      where: { contract_id: { in: contractIds } },
-      select: {
-        id: true,
-        contract_id: true,
-        snapshot: true,
-        acknowledged_at: true,
-        paid_at: true,
-      },
-    });
+    const saved = await this.ledger.listingsOf(contractIds);
 
     return new Map(
       saved.map((invoice) => [
@@ -485,13 +445,7 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
   ): Promise<Map<string, Prisma.Decimal | null>> {
     if (invoiceIds.length === 0) return new Map();
 
-    const sums = await this.prisma.invoice_adjustments.groupBy({
-      by: ['invoice_id'],
-      where: { invoice_id: { in: invoiceIds } },
-      _sum: { amount: true },
-    });
-
-    return new Map(sums.map((sum) => [sum.invoice_id, sum._sum.amount]));
+    return this.ledger.adjustmentTotalsOf(invoiceIds);
   }
 
   /** The page's items with their adjustment rows, read for the whole page in one query. */
@@ -502,11 +456,7 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
     const ids = items.flatMap((item) => invoiceIds.get(item.contract.id) ?? []);
     if (ids.length === 0) return items;
 
-    const rows = await this.prisma.invoice_adjustments.findMany({
-      where: { invoice_id: { in: ids } },
-      select: { ...INVOICE_ADJUSTMENT_READ_SELECT, invoice_id: true },
-      orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
-    });
+    const rows = await this.ledger.adjustmentsOf(ids);
 
     const byInvoice = new Map<string, InvoiceAdjustmentDto[]>();
 
