@@ -106,7 +106,7 @@ function rupiah(value: number): string {
 
 const day = readableDay;
 
-/** The content's own panel in Task Saya, which `?content=` opens (my-task-board.tsx). */
+/** The content's own panel in Tugas Saya, which `?content=` opens (my-task-board.tsx). */
 function taskPath(contentId: string): string {
   return `/creator/tasks?content=${encodeURIComponent(contentId)}`;
 }
@@ -116,7 +116,7 @@ function contentPlanPath(contentId: string): string {
   return `/admin/content-plan?content=${encodeURIComponent(contentId)}`;
 }
 
-const TASKS = { label: 'Lihat Task Saya', path: '/creator/tasks' };
+const TASKS = { label: 'Lihat Tugas Saya', path: '/creator/tasks' };
 const PAYMENTS = '/creator/payments';
 
 /** A creator email about one content item: its subject prefix, its lines and its button label. */
@@ -177,12 +177,12 @@ export const NOTIFICATION_TEMPLATES: Templates = {
 
   proposal_approved: contentEmail('Pengajuan disetujui: ', (data) => [
     `Pengajuan konten ${data.contentName} disetujui Admin.`,
-    'Konten ini sekarang ada di Task Saya.',
+    'Konten ini sekarang ada di Tugas Saya.',
   ]),
 
   proposal_scheduled: contentEmail('Pengajuan dijadwalkan: ', (data) => [
     `Pengajuan konten ${data.contentName} belum diputuskan Admin sampai H-1, jadi otomatis dijadwalkan.`,
-    'Konten ini sekarang ada di Task Saya.',
+    'Konten ini sekarang ada di Tugas Saya.',
   ]),
 
   proposal_rejected: {
@@ -215,7 +215,10 @@ export const NOTIFICATION_TEMPLATES: Templates = {
     subject: (data) => `Invoice periode ${data.periodNumber} siap dicek`,
     lines: (data) => [
       `Invoice periode ${data.periodNumber} sudah difinalisasi dengan total ${rupiah(data.total)}.`,
-      'Cek rinciannya, lalu konfirmasi supaya Admin bisa membayar.',
+      // A penalty that outweighed the pay leaves Rp0: nothing for an Admin to pay.
+      data.total === 0
+        ? 'Tidak ada yang dibayarkan untuk periode ini. Cek rinciannya, lalu konfirmasi.'
+        : 'Cek rinciannya, lalu konfirmasi supaya Admin bisa membayar.',
     ],
     button: () => ({ label: 'Cek Invoice', path: PAYMENTS }),
   },
