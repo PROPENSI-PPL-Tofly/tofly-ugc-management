@@ -20,4 +20,12 @@ describe("Creator dashboard while loading", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Memuat ringkasan task…");
     expect(screen.queryByText("0")).not.toBeInTheDocument();
   });
+
+  // PBI-24 AC 13: the progress and earnings cards have a loading state of their own.
+  it("holds the places of the progress and earnings cards, with no numbers", () => {
+    render(<CreatorDashboardLoading />);
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByText(/d/)).not.toBeInTheDocument();
+  });
 });
