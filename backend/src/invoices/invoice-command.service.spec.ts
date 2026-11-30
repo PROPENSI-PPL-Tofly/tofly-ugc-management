@@ -300,7 +300,7 @@ describe('InvoiceCommandService', () => {
 
         expect(error).toBeInstanceOf(ConflictException);
         expect(error).toMatchObject({
-          response: { code: 'INVOICE_FINALIZED' },
+          response: { code: 'INVOICE_ALREADY_ACKNOWLEDGED' },
         });
         expect(prisma.invoice_adjustments.create).not.toHaveBeenCalled();
       },
