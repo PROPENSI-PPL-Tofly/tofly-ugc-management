@@ -92,14 +92,31 @@ describe('MyInvoicesController', () => {
       const res = await server()
         .post(`/me/invoices/${CONTRACT}/acknowledge`)
         .set(DEV_CREATOR_HEADER, CREATOR)
-        .send({ creatorId: 'someone-else', status: 'paid' })
+        .send({ version: 4 })
         .expect(201);
 
       expect(res.body).toEqual(answer);
+      // PBI-32 AC 11: the version the creator read goes with them, the creator from the session.
       expect(confirmations.acknowledge).toHaveBeenCalledExactlyOnceWith(
         CONTRACT,
         CREATOR,
+        4,
       );
+    });
+
+    // OWASP Top 10:2025 A06, A08: no acknowledgement without the version read, and nothing else.
+    it.each([
+      ['no version', {}],
+      ['a version that is not a whole number', { version: '4' }],
+      ['who and what the server decides', { version: 4, creatorId: 'someone-else', status: 'paid' }],
+    ])('refuses %s with 422 before acknowledging', async (_case, body) => {
+      await server()
+        .post(`/me/invoices/${CONTRACT}/acknowledge`)
+        .set(DEV_CREATOR_HEADER, CREATOR)
+        .send(body)
+        .expect(422);
+
+      expect(confirmations.acknowledge).not.toHaveBeenCalled();
     });
 
     it('confirms receipt of one invoice as the signed-in creator', async () => {
