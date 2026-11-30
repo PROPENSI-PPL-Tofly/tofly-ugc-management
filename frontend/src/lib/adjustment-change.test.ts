@@ -81,3 +81,36 @@ describe("adjustmentChangeEvents", () => {
     expect(adjustmentChangeEvents(undefined)).toEqual([]);
   });
 });
+
+// PBI-32 (AC 8): what lets Aktivitas keep an adjustment's "added" line after an edit or delete.
+describe("readAdjustmentChanges with the adjustment's first words", () => {
+  const BASE = {
+    id: "change-1",
+    action: "updated",
+    oldAmount: 200000,
+    newAmount: 150000,
+    reason: "Nominal dikoreksi",
+    actorName: null,
+    createdAt: "2026-11-22T03:00:00Z",
+  };
+
+  it("keeps which adjustment, its replaced reason and when it was added", () => {
+    const [change] = readAdjustmentChanges([
+      { ...BASE, adjustmentId: "adj-1", oldReason: "Bonus event", adjustmentCreatedAt: "2026-11-21T03:00:00Z" },
+    ]);
+
+    expect(change).toMatchObject({
+      adjustmentId: "adj-1",
+      oldReason: "Bonus event",
+      adjustmentCreatedAt: "2026-11-21T03:00:00Z",
+    });
+  });
+
+  it("reads them as unknown when the answer has none or a broken one", () => {
+    const [change] = readAdjustmentChanges([{ ...BASE, adjustmentId: 3, oldReason: 4, adjustmentCreatedAt: "nanti" }]);
+
+    expect(change).not.toHaveProperty("adjustmentId");
+    expect(change).not.toHaveProperty("oldReason");
+    expect(change).not.toHaveProperty("adjustmentCreatedAt");
+  });
+});

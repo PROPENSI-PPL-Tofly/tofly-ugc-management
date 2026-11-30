@@ -9,6 +9,7 @@ import { formatDate, formatDeduction, formatJakartaDay, formatRupiah, formatTime
 import { DATA_STATE_LABELS, type DataState } from "./link-performance";
 import type { AdjustmentChange } from "./adjustment-change";
 import type { LineTarget } from "./line-correction";
+import type { LineChange } from "./line-change";
 import type { RateChange } from "./rate-change";
 
 /** The columns that open a popup, in the table's order. */
@@ -130,6 +131,8 @@ export interface InvoiceBreakdown {
   rateChanges?: RateChange[];
   /** Every edit and delete of an adjustment (PBI-32, 32.4). */
   adjustmentChanges?: AdjustmentChange[];
+  /** Every correction and revert of a penalty or bonus line, for Aktivitas (PBI-32, AC 8). */
+  lineChanges?: LineChange[];
   fixed: {
     period: FixedPeriod;
     total: number;

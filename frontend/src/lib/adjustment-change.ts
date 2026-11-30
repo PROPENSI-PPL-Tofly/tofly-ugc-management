@@ -19,6 +19,12 @@ export interface AdjustmentChange {
   actorName: string | null;
   /** ISO instant. */
   createdAt: string;
+  /** Which adjustment changed; null when the answer does not say. */
+  adjustmentId?: string | null;
+  /** The reason the adjustment had before; null on a change recorded before it was kept. */
+  oldReason?: string | null;
+  /** When the adjustment was added (ISO); null on a change recorded before it was kept. */
+  adjustmentCreatedAt?: string | null;
 }
 
 /**
@@ -31,7 +37,8 @@ function amountAfter(action: AdjustmentChange["action"], newAmount: unknown): nu
 }
 
 function readAdjustmentChange(raw: unknown): AdjustmentChange | [] {
-  const { id, action, oldAmount, newAmount, reason, actorName, createdAt } = (raw ?? {}) as Record<string, unknown>;
+  const { id, action, oldAmount, newAmount, reason, actorName, createdAt, adjustmentId, oldReason, adjustmentCreatedAt } =
+    (raw ?? {}) as Record<string, unknown>;
   if (action !== "updated" && action !== "deleted") return [];
   const after = amountAfter(action, newAmount);
   if (
@@ -52,6 +59,11 @@ function readAdjustmentChange(raw: unknown): AdjustmentChange | [] {
     reason,
     actorName: typeof actorName === "string" ? actorName : null,
     createdAt,
+    // What keeps the adjustment's "added" line: left out rather than wrong when broken or absent.
+    ...(typeof adjustmentId === "string" && { adjustmentId }),
+    ...(typeof oldReason === "string" && { oldReason }),
+    ...(typeof adjustmentCreatedAt === "string" &&
+      !Number.isNaN(Date.parse(adjustmentCreatedAt)) && { adjustmentCreatedAt }),
   };
 }
 

@@ -28,6 +28,7 @@ import { readActorName } from "./admin-actor";
 import type { AdjustmentLine } from "./invoice-adjustment";
 import { readAdjustmentChanges } from "./adjustment-change";
 import { readRateChanges } from "./rate-change";
+import { readLineChanges, type LineChange } from "./line-change";
 import { paymentOf, type RawInvoicePayment } from "./invoice-payment-api";
 
 /** One content item's share of a component, with what its amount was worked out from. */
@@ -38,6 +39,8 @@ export interface RawInvoiceLine {
   basis: Record<string, number | string>;
   /** Sent by 32.1 on a corrected penalty or bonus line; read only through readLineCorrection. */
   correction?: unknown;
+  /** Every correction and revert of the line, oldest first; read only through readLineChanges. */
+  corrections?: unknown;
 }
 
 /** One part of an invoice; the amount is null while it waits for data or for a formula. */
@@ -293,6 +296,11 @@ function tierRules(formula: RawRateFormula | null): BonusTierRule[] {
   });
 }
 
+/** The lines' history, only when there is any: an invoice nobody corrected reads as before. */
+function withLineChanges(lineChanges: LineChange[]): { lineChanges?: LineChange[] } {
+  return lineChanges.length > 0 ? { lineChanges } : {};
+}
+
 /** The total Finalize froze, or undefined for anything that cannot be an amount owed. */
 function frozenTotal(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -317,6 +325,7 @@ export function toInvoiceBreakdown(raw: RawInvoiceDetail): InvoiceBreakdown {
     creatorName: raw.creatorName,
     rateChanges: readRateChanges(raw.rateChanges),
     adjustmentChanges: readAdjustmentChanges(raw.adjustmentChanges),
+    ...withLineChanges([...readLineChanges("penalty", penalty.lines), ...readLineChanges("bonus", performanceBonus.lines)]),
     fixed: {
       period: {
         number: raw.periodNumber,

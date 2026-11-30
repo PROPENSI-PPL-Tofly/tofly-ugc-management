@@ -1784,6 +1784,9 @@ describe('InvoicesService', () => {
               old_amount: new Prisma.Decimal(50_000),
               new_amount: null,
               reason: 'Dobel',
+              old_reason: 'Dobel',
+              adjustment_id: 'adj-1',
+              adjustment_created_at: new Date('2026-11-29T03:00:00.000Z'),
               created_at: new Date('2026-11-30T03:00:00.000Z'),
               users: { email: 'rina@example.com', name: 'Rina' },
             },
@@ -1802,6 +1805,9 @@ describe('InvoicesService', () => {
           reason: 'Dobel',
           actorName: 'Rina',
           createdAt: '2026-11-30T03:00:00.000Z',
+          adjustmentId: 'adj-1',
+          oldReason: 'Dobel',
+          adjustmentCreatedAt: '2026-11-29T03:00:00.000Z',
         },
       ]);
       expect(invoice.version).toBe(3);
