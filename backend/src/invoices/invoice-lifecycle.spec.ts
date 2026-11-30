@@ -93,11 +93,13 @@ describe('adjusting an invoice', () => {
     expect(() => invoiceState('finalized').assertCanAdjust()).not.toThrow();
   });
 
+  // Past the acknowledge the admin is told why, in the words Ubah and Hapus already use: the
+  // creator accepted the amount, not merely that the invoice is Final.
   it.each(['creator_acked', 'payment_uploaded', 'paid'] as const)(
-    'is refused on a %s invoice',
+    'is refused on a %s invoice, because the creator accepted the amount',
     (status) => {
       expect(refusalOf(() => invoiceState(status).assertCanAdjust())).toEqual(
-        FINALIZED,
+        ALREADY_ACKNOWLEDGED,
       );
     },
   );
