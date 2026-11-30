@@ -113,10 +113,13 @@ async function json(response: Response): Promise<unknown> {
 /**
  * Accepts a finalized invoice as it stands; the backend moves it to creator_acked. `version` is the
  * one the creator opened (PBI-32, 32.4): the backend refuses with 409 INVOICE_CHANGED when an admin
- * changed it since (AC 11). Only a whole number is passed on, since anyone can call this action.
+ * changed it since (AC 11). Only a whole number is passed on, since anyone can call this action;
+ * without one nothing is sent, as the backend refuses an acknowledgement that names no version, and
+ * the creator is asked to look again, which reads the invoice and its version anew.
  */
 export async function acknowledgeInvoice(contractId: string, version?: number): Promise<CreatorMoveOutcome> {
-  return move(contractId, "acknowledge", isInvoiceVersion(version) ? { version } : {});
+  if (!isInvoiceVersion(version)) return known("INVOICE_CHANGED");
+  return move(contractId, "acknowledge", { version });
 }
 
 /** Confirms the money arrived once the proof is in; the backend marks the invoice paid. */
