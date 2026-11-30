@@ -245,11 +245,12 @@ export function penaltyLabel(amount: number): string {
  * While the bonus waits for its data the total runs without it; the Bonus cell says so.
  */
 /**
- * How a row's invoice is named: the creator, and for a later contract its period too, so a
- * renewed creator's rows read apart in the table, in its buttons' names and in its dialogs.
+ * How a row's invoice is named: the creator and the contract's period, so a renewed creator's
+ * rows read apart in the table, in its buttons' names and in its dialogs.
  */
 export function invoiceTitle(row: Pick<InvoiceRow, "creatorName" | "periodNumber">): string {
-  return row.periodNumber > 1 ? `${row.creatorName} · Periode ${row.periodNumber}` : row.creatorName;
+  // SCRUM-335: Periode 1 is named too, or beside Periode 2 it reads as a row with no period.
+  return `${row.creatorName} · Periode ${row.periodNumber}`;
 }
 
 export function finalLabel(row: InvoiceRow): string {
