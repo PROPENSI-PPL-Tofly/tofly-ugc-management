@@ -90,6 +90,15 @@ describe("the executive dashboard's creator rows", () => {
     expect(row.views).toBe(0);
   });
 
+  // Views with no finalized invoice yet are not free content: the cost is not known, so "—"
+  // rather than Rp0, as the prototype shows it.
+  it('shows "—" for cost per 1k when the views have no finalized spending yet', () => {
+    const links = [{ creatorId: 'ana', views: 270_327, dataState: 'synced', platform: 'instagram' }];
+    const [row] = creatorRows([ana], [], links, [], 'views', 'desc', TODAY);
+    expect(row.views).toBe(270_327);
+    expect(row.costPer1000Views).toBeNull();
+  });
+
   it('sorts by every column and defaults to views, high to low', () => {
     const rows = [
       { creatorId: 'ana', spending: 100, views: 10, sent: 1 },
