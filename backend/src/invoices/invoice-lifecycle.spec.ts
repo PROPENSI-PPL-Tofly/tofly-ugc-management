@@ -275,3 +275,40 @@ describe('assertCanCancel', () => {
     },
   );
 });
+
+// PBI-32 AC 1, 5, 12: a penalty or bonus line is corrected on a Final invoice only, and never
+// once the creator has acknowledged it (OWASP A08).
+describe('correcting a line of the frozen breakdown', () => {
+  it('is allowed on a finalized invoice', () => {
+    expect(() =>
+      invoiceState('finalized').assertCanCorrectLines(),
+    ).not.toThrow();
+  });
+
+  it('is refused while the invoice still runs: there is no frozen line yet', () => {
+    expect(
+      refusalOf(() => invoiceState('running').assertCanCorrectLines()),
+    ).toEqual({
+      code: 'INVOICE_NOT_FINALIZED',
+      message: 'Invoice belum difinalisasi',
+    });
+  });
+
+  it.each(['creator_acked', 'payment_uploaded', 'paid'] as const)(
+    'is refused on a %s invoice: the creator already accepted the amount',
+    (status) => {
+      expect(
+        refusalOf(() => invoiceState(status).assertCanCorrectLines()),
+      ).toEqual({
+        code: 'INVOICE_ALREADY_ACKNOWLEDGED',
+        message: 'Invoice sudah di-acknowledge',
+      });
+    },
+  );
+
+  it('is refused on a cancelled invoice', () => {
+    expect(
+      refusalOf(() => invoiceState('cancelled').assertCanCorrectLines()),
+    ).toEqual({ code: 'INVOICE_CANCELLED', message: 'Invoice sudah dibatalkan' });
+  });
+});

@@ -1,9 +1,16 @@
 import {
   BadRequestException,
+  ParseUUIDPipe,
+  RequestMethod,
   UnauthorizedException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { GUARDS_METADATA } from '@nestjs/common/constants';
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+  ROUTE_ARGS_METADATA,
+} from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
 import { AdminGuard } from '../auth/admin.guard.js';
 import { InvoiceCommandService } from './invoice-command.service.js';
@@ -27,6 +34,8 @@ describe('InvoicesController', () => {
   const commands = {
     addAdjustment: vi.fn(),
     finalize: vi.fn(),
+    correctLine: vi.fn(),
+    revertLine: vi.fn(),
   };
 
   const response = {
@@ -338,6 +347,203 @@ describe('InvoicesController', () => {
       expect(service.detail).toHaveBeenCalledTimes(1);
       expect(commands.addAdjustment).toHaveBeenCalledTimes(1);
       expect(commands.finalize).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // PBI-32 (32.1): PUT corrects a frozen line, DELETE reverts it; a penalty line per content, a
+  // bonus line per content and platform.
+  describe('line corrections', () => {
+    const contractId = '11111111-1111-4111-8111-111111111111';
+    const contentId = '22222222-2222-4222-8222-222222222222';
+    const admin = {
+      principal: { userId: 'admin-1', role: 'admin' as const },
+    };
+    const corrected = { invoiceStatus: 'finalized', line: {}, snapshot: {} };
+
+    type LineRoute =
+      | 'correctPenaltyLine'
+      | 'revertPenaltyLine'
+      | 'correctBonusLine'
+      | 'revertBonusLine';
+
+    function route(method: LineRoute) {
+      const handler = InvoicesController.prototype[method];
+      return {
+        path: Reflect.getMetadata(PATH_METADATA, handler),
+        method: Reflect.getMetadata(METHOD_METADATA, handler),
+      };
+    }
+
+    /** The pipes on each named path parameter of a route. */
+    function paramPipes(method: LineRoute): Record<string, unknown[]> {
+      const args = Reflect.getMetadata(
+        ROUTE_ARGS_METADATA,
+        InvoicesController,
+        method,
+      ) as Record<string, { data?: string; pipes: unknown[] }>;
+      return Object.fromEntries(
+        Object.values(args)
+          .filter((arg) => typeof arg.data === 'string')
+          .map((arg) => [arg.data, arg.pipes]),
+      );
+    }
+
+    beforeEach(() => {
+      commands.correctLine.mockResolvedValue(corrected);
+      commands.revertLine.mockResolvedValue(corrected);
+    });
+
+    it('serves PUT and DELETE on the penalty line and on the bonus line of one platform', () => {
+      expect(route('correctPenaltyLine')).toEqual({
+        path: ':contractId/lines/penalty/:contentId',
+        method: RequestMethod.PUT,
+      });
+      expect(route('revertPenaltyLine')).toEqual({
+        path: ':contractId/lines/penalty/:contentId',
+        method: RequestMethod.DELETE,
+      });
+      expect(route('correctBonusLine')).toEqual({
+        path: ':contractId/lines/performance-bonus/:contentId/:platform',
+        method: RequestMethod.PUT,
+      });
+      expect(route('revertBonusLine')).toEqual({
+        path: ':contractId/lines/performance-bonus/:contentId/:platform',
+        method: RequestMethod.DELETE,
+      });
+    });
+
+    it.each([
+      'correctPenaltyLine',
+      'revertPenaltyLine',
+      'correctBonusLine',
+      'revertBonusLine',
+    ] as const)(
+      'turns a malformed contract or content id on %s into a 400 before the commands run',
+      (method) => {
+        const pipes = paramPipes(method);
+        expect(pipes.contractId).toEqual([expect.any(ParseUUIDPipe)]);
+        expect(pipes.contentId).toEqual([expect.any(ParseUUIDPipe)]);
+      },
+    );
+
+    // OWASP A01: who corrected it comes from the authenticated principal, never the body.
+    it('corrects the penalty line as the signed-in admin with the checked body', async () => {
+      await expect(
+        controller.correctPenaltyLine(
+          contractId,
+          contentId,
+          { amount: 0, reason: '  Hapus dari Penalti ' },
+          admin,
+        ),
+      ).resolves.toBe(corrected);
+
+      expect(commands.correctLine).toHaveBeenCalledWith(
+        contractId,
+        { component: 'penalty', contentId },
+        { amount: 0, reason: 'Hapus dari Penalti' },
+        'admin-1',
+      );
+    });
+
+    it('corrects the bonus line of the named platform', async () => {
+      await expect(
+        controller.correctBonusLine(
+          contractId,
+          contentId,
+          'tiktok',
+          { amount: 15_000, reason: 'Views ganda' },
+          admin,
+        ),
+      ).resolves.toBe(corrected);
+
+      expect(commands.correctLine).toHaveBeenCalledWith(
+        contractId,
+        { component: 'performanceBonus', contentId, platform: 'tiktok' },
+        { amount: 15_000, reason: 'Views ganda' },
+        'admin-1',
+      );
+    });
+
+    it('reverts the penalty line and the bonus line as the signed-in admin', async () => {
+      await expect(
+        controller.revertPenaltyLine(contractId, contentId, admin),
+      ).resolves.toBe(corrected);
+      await expect(
+        controller.revertBonusLine(contractId, contentId, 'instagram', admin),
+      ).resolves.toBe(corrected);
+
+      expect(commands.revertLine).toHaveBeenNthCalledWith(
+        1,
+        contractId,
+        { component: 'penalty', contentId },
+        'admin-1',
+      );
+      expect(commands.revertLine).toHaveBeenNthCalledWith(
+        2,
+        contractId,
+        { component: 'performanceBonus', contentId, platform: 'instagram' },
+        'admin-1',
+      );
+    });
+
+    // OWASP A10: an invalid body or platform never reaches the commands.
+    it('rejects an invalid correction without asking the commands', async () => {
+      await expect(
+        controller.correctPenaltyLine(
+          contractId,
+          contentId,
+          { amount: -1, reason: '' },
+          admin,
+        ),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+      expect(commands.correctLine).not.toHaveBeenCalled();
+    });
+
+    it('rejects a platform the app does not know on both bonus routes', async () => {
+      await expect(
+        controller.correctBonusLine(
+          contractId,
+          contentId,
+          'youtube',
+          { amount: 0, reason: 'Hapus' },
+          admin,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        controller.revertBonusLine(contractId, contentId, 'youtube', admin),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(commands.correctLine).not.toHaveBeenCalled();
+      expect(commands.revertLine).not.toHaveBeenCalled();
+    });
+
+    // OWASP A01: reject missing and non-admin principals before anything else is read.
+    it.each([
+      ['no principal', {}],
+      [
+        'a creator principal',
+        {
+          principal: {
+            userId: 'user-2',
+            role: 'creator' as const,
+            creatorId: 'creator-2',
+          },
+        },
+      ],
+    ])('refuses every line route for %s', async (_case, request) => {
+      const body = { amount: 0, reason: 'Hapus' };
+      for (const attempt of [
+        controller.correctPenaltyLine(contractId, contentId, body, request),
+        controller.revertPenaltyLine(contractId, contentId, request),
+        controller.correctBonusLine(contractId, contentId, 'tiktok', body, request),
+        controller.revertBonusLine(contractId, contentId, 'tiktok', request),
+      ]) {
+        await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
+      }
+
+      expect(commands.correctLine).not.toHaveBeenCalled();
+      expect(commands.revertLine).not.toHaveBeenCalled();
     });
   });
 });

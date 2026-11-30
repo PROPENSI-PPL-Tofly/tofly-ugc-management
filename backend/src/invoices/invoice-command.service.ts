@@ -25,6 +25,7 @@ import {
   type AdjustableSnapshot,
   withAdjustment,
   adjustmentDto,
+  savedSnapshot,
   sumAdjustments,
   toInvoiceContent,
   toInvoiceContract,
@@ -45,6 +46,14 @@ import {
 } from './last-sync.js';
 import { lockDeliveredLinks, toFrozenLink } from './frozen-links.js';
 import { bonusDataGaps, type BonusDataGapsDto } from './bonus-data-gaps.js';
+import type { InvoiceLine } from './invoice-component.js';
+import {
+  correctLine,
+  revertLine,
+  type LineChange,
+  type LineCorrectionInput,
+  type LineKey,
+} from './line-correction.js';
 
 // The admin's commands on a running invoice (PBI-12): recording a manual adjustment and
 // finalizing the invoice into its frozen snapshot. The reads stay in InvoicesService. This is
@@ -84,6 +93,37 @@ export interface InvoiceCommands {
     /** The links the bonus still waited on when it was frozen (AC 9). */
     bonusDataGaps: BonusDataGapsDto;
   }>;
+
+  /** PBI-32: one frozen penalty or bonus line at a new amount; 0 removes it (AC 2). */
+  correctLine(
+    contractId: string,
+    key: LineKey,
+    input: LineCorrectionInput,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<LineCorrectionResult>;
+
+  /** PBI-32: one corrected line back at the amount Finalize froze (AC 4). */
+  revertLine(
+    contractId: string,
+    key: LineKey,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<LineCorrectionResult>;
+}
+
+/** What a line correction answers: the line as it now stands and the snapshot around it (AC 9). */
+export interface LineCorrectionResult {
+  invoiceStatus: 'finalized';
+  line: InvoiceLine;
+  snapshot: InvoiceSnapshotDto;
+}
+
+/** How Log Aktivitas names a line, e.g. Penalti "Review Serum" or Bonus Performa "X" (TikTok). */
+function lineLabel(key: LineKey, contentName: string): string {
+  if (key.component === 'penalty') return `Penalti "${contentName}"`;
+  const platform = key.platform === 'tiktok' ? 'TikTok' : 'Instagram';
+  return `Bonus Performa "${contentName}" (${platform})`;
 }
 
 /** A finalize with no body: the admin has not accepted freezing a pending performance bonus. */
@@ -358,6 +398,124 @@ export class InvoiceCommandService implements InvoiceCommands {
     // PBI-11 (AC 1, AC 9): once frozen; the email never fails the Finalize.
     await this.notifier.invoiceFinalized({ contractId });
     return finalized;
+  }
+
+  async correctLine(
+    contractId: string,
+    key: LineKey,
+    input: LineCorrectionInput,
+    actorUserId: string,
+    now = new Date(),
+  ): Promise<LineCorrectionResult> {
+    return this.changeLine(
+      contractId,
+      actorUserId,
+      (snapshot) =>
+        correctLine(snapshot, key, input, { actorId: actorUserId, at: now }),
+      (line) => `${lineLabel(key, line.contentName)}: ${input.reason}`,
+    );
+  }
+
+  async revertLine(
+    contractId: string,
+    key: LineKey,
+    actorUserId: string,
+    now = new Date(),
+  ): Promise<LineCorrectionResult> {
+    return this.changeLine(
+      contractId,
+      actorUserId,
+      (snapshot) => revertLine(snapshot, key, { actorId: actorUserId, at: now }),
+      (line) =>
+        `${lineLabel(key, line.contentName)}: dikembalikan ke hitungan sistem`,
+    );
+  }
+
+  // One locked transaction per line change, as an adjustment on a Final invoice: the snapshot
+  // moves only while it is still Final, and its Log Aktivitas entry lands with it or not at all
+  // (OWASP A08, A09:2025).
+  private async changeLine(
+    contractId: string,
+    actorUserId: string,
+    change: (
+      snapshot: InvoiceSnapshotDto,
+    ) => LineChange<InvoiceSnapshotDto>,
+    note: (line: InvoiceLine) => string,
+  ): Promise<LineCorrectionResult> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await lockContractRow(tx, contractId);
+        const invoice = await tx.invoices.findUnique({
+          where: { contract_id: contractId },
+          select: {
+            id: true,
+            status: true,
+            snapshot: true,
+            contracts: {
+              select: {
+                creators: {
+                  select: {
+                    id: true,
+                    first_name: true,
+                    middle_name: true,
+                    last_name: true,
+                  },
+                },
+              },
+            },
+          },
+        });
+
+        if (!invoice) await this.requireContract(tx, contractId);
+        // A contract nobody has adjusted or finalized has no invoice row: it is still running.
+        invoiceState(invoice?.status ?? 'running').assertCanCorrectLines();
+        // Only a saved row can be Final, so the row exists from here on.
+        const row = invoice!;
+
+        const snapshot = savedSnapshot(row.snapshot);
+        if (!snapshot) {
+          throw codeError(
+            'INVOICE_SNAPSHOT_UNREADABLE',
+            'Rincian invoice tidak dapat dibaca',
+          );
+        }
+
+        const changed = change(snapshot);
+        const updated = await tx.invoices.updateMany({
+          where: { id: row.id, status: 'finalized' },
+          data: {
+            snapshot: changed.snapshot as unknown as Prisma.InputJsonValue,
+          },
+        });
+        if (updated.count !== 1) {
+          // The creator acknowledged after the read above: the amount they accepted stays (AC 12).
+          throw codeError(
+            'INVOICE_ALREADY_ACKNOWLEDGED',
+            'Invoice sudah di-acknowledge',
+          );
+        }
+
+        const creator = row.contracts.creators;
+        await this.audit.recordBy(tx, actorUserId, {
+          action: 'invoice_line_corrected',
+          target: { id: row.id, label: `Invoice ${joinName(creator)}` },
+          creatorId: creator.id,
+          oldValues: { total: snapshot.total, amount: changed.oldAmount },
+          newValues: {
+            total: changed.snapshot.total,
+            amount: changed.newAmount,
+          },
+          note: note(changed.line),
+        });
+
+        return {
+          invoiceStatus: 'finalized' as const,
+          line: changed.line,
+          snapshot: changed.snapshot,
+        };
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
   }
 
   private async requireContract(

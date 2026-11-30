@@ -4,6 +4,7 @@ import type { Paging } from '../creators/paging.js';
 import {
   ADMIN_ACCOUNT_SELECT,
   adminLabel,
+  adminName,
 } from '../contents/content-event-actors.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { InvoiceConfirmationFields } from './dto/invoice-confirmation.dto.js';
@@ -50,6 +51,7 @@ import {
   type PaymentProofReader,
 } from './payment-proof.service.js';
 import { RATE_CHANGES, rateChangeDto, type RateChangeDto } from './rate-change.js';
+import { correctionActorIds, withCorrectionNames } from './line-correction.js';
 import { RATE_FORMULA_SOURCE, type RateFormulaSource } from './rate-formula.js';
 
 /**
@@ -59,7 +61,7 @@ import { RATE_FORMULA_SOURCE, type RateFormulaSource } from './rate-formula.js';
  */
 export type InvoicesClient = Pick<
   PrismaService,
-  'creators' | 'invoices' | 'invoice_adjustments'
+  'creators' | 'invoices' | 'invoice_adjustments' | 'users'
 >;
 
 /** What the Rate & Invoicing table needs: one page of invoices with their summary. */
@@ -435,12 +437,17 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
       },
     });
 
+    const snapshots = persisted.map((invoice) =>
+      savedSnapshot(invoice.snapshot),
+    );
+    const names = await this.correctionNames(snapshots);
     const result = new Map<string, SavedLifecycle>();
 
-    for (const invoice of persisted) {
+    for (const [index, invoice] of persisted.entries()) {
+      const snapshot = snapshots[index];
       result.set(invoice.contract_id, {
         adjustments: invoice.adjustments.map(namedAdjustmentDto),
-        snapshot: savedSnapshot(invoice.snapshot),
+        snapshot: snapshot && withCorrectionNames(snapshot, names),
         confirmations: confirmationsOf(invoice),
         finalizedBy: adminLabel(invoice.finalizer),
         rateChanges: invoice.rate_changes.map(rateChangeDto),
@@ -448,6 +455,29 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
     }
 
     return result;
+  }
+
+  /**
+   * Who corrected the frozen lines (PBI-32 AC 8), by name else email, read once for every
+   * snapshot; no query when no line was corrected.
+   */
+  private async correctionNames(
+    snapshots: readonly (InvoiceSnapshotDto | null)[],
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        snapshots.flatMap((snapshot) =>
+          snapshot ? correctionActorIds(snapshot) : [],
+        ),
+      ),
+    ];
+    if (ids.length === 0) return new Map();
+
+    const admins = await this.prisma.users.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, ...ADMIN_ACCOUNT_SELECT },
+    });
+    return new Map(admins.map((admin) => [admin.id, adminName(admin)]));
   }
 
   /** The id and snapshot of each requested contract's saved invoice, without its adjustments. */

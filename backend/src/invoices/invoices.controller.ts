@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   DefaultValuePipe,
+  Delete,
   Get,
   Inject,
   NotFoundException,
@@ -9,6 +10,7 @@ import {
   ParseIntPipe,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -33,6 +35,17 @@ import {
 } from './invoices.service.js';
 import { checkFinalizeRequest } from './finalize-request.js';
 import { checkManualAdjustment } from './manual-adjustment.js';
+import {
+  checkLineCorrection,
+  checkLinePlatform,
+  type LineKey,
+} from './line-correction.js';
+
+/** The admin behind a write, or a 401 for anyone else (OWASP A01). */
+function adminId(request: Pick<AdminRequest, 'principal'>): string {
+  if (request.principal?.role !== 'admin') throw unauthenticated();
+  return request.principal.userId;
+}
 
 @Controller('invoices')
 @UseGuards(AdminGuard)
@@ -116,6 +129,81 @@ export class InvoicesController {
       request.principal.userId,
       new Date(),
       checkFinalizeRequest(body),
+    );
+  }
+
+  // PBI-32 (32.1): PUT gives a frozen line a new amount (0 removes it), DELETE returns it to the
+  // amount Finalize froze. A penalty line is one per content, a bonus line one per platform too.
+
+  @Put(':contractId/lines/penalty/:contentId')
+  async correctPenaltyLine(
+    @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @Param('contentId', new ParseUUIDPipe()) contentId: string,
+    @Body() body: unknown,
+    @Req() request: Pick<AdminRequest, 'principal'>,
+  ) {
+    const actor = adminId(request);
+    const key: LineKey = { component: 'penalty', contentId };
+    return this.commands.correctLine(
+      contractId,
+      key,
+      checkLineCorrection(body),
+      actor,
+    );
+  }
+
+  @Delete(':contractId/lines/penalty/:contentId')
+  async revertPenaltyLine(
+    @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @Param('contentId', new ParseUUIDPipe()) contentId: string,
+    @Req() request: Pick<AdminRequest, 'principal'>,
+  ) {
+    const actor = adminId(request);
+    return this.commands.revertLine(
+      contractId,
+      { component: 'penalty', contentId },
+      actor,
+    );
+  }
+
+  @Put(':contractId/lines/performance-bonus/:contentId/:platform')
+  async correctBonusLine(
+    @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @Param('contentId', new ParseUUIDPipe()) contentId: string,
+    @Param('platform') platform: string,
+    @Body() body: unknown,
+    @Req() request: Pick<AdminRequest, 'principal'>,
+  ) {
+    const actor = adminId(request);
+    const key: LineKey = {
+      component: 'performanceBonus',
+      contentId,
+      platform: checkLinePlatform(platform),
+    };
+    return this.commands.correctLine(
+      contractId,
+      key,
+      checkLineCorrection(body),
+      actor,
+    );
+  }
+
+  @Delete(':contractId/lines/performance-bonus/:contentId/:platform')
+  async revertBonusLine(
+    @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @Param('contentId', new ParseUUIDPipe()) contentId: string,
+    @Param('platform') platform: string,
+    @Req() request: Pick<AdminRequest, 'principal'>,
+  ) {
+    const actor = adminId(request);
+    return this.commands.revertLine(
+      contractId,
+      {
+        component: 'performanceBonus',
+        contentId,
+        platform: checkLinePlatform(platform),
+      },
+      actor,
     );
   }
 }
