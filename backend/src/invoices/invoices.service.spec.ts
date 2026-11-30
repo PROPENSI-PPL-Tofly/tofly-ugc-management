@@ -7,6 +7,7 @@ import type { InvoiceCreatorRow } from './invoice-rows.js';
 import { FORMULA, TODAY, day } from './invoice-test-data.js';
 import { INVOICE_STATUS_SOURCE, type InvoiceStatus } from './invoice-status.js';
 import { InvoicesService } from './invoices.service.js';
+import { ADJUSTMENT_CHANGES } from './adjustment-change.js';
 import {
   PaymentProofService,
   type PaymentProofReader,
@@ -68,6 +69,8 @@ describe('InvoicesService', () => {
       findMany: vi.fn(),
       groupBy: vi.fn(),
     },
+    // The names of the admins behind corrected lines (PBI-32 AC 8).
+    users: { findMany: vi.fn() },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   };
@@ -194,6 +197,7 @@ describe('InvoicesService', () => {
           byContract(args).map((invoice) => ({
             acknowledged_at: null,
             paid_at: null,
+            adjustment_changes: [],
             rate_changes: [],
             ...invoice,
             status: invoice.snapshot ? 'finalized' : 'running',
@@ -1415,6 +1419,167 @@ describe('InvoicesService', () => {
   // agree; these pin that the service never second-guesses the port when they do not.
   // GET /me/invoices (13.1): every invoice of one creator, calculated once for all their
   // contracts. Who may open a proof and the comment threads are the caller's to add.
+  // PBI-32 AC 8: who corrected a frozen line is named live on every read of it, the admin's
+  // detail and the creator's alike, as an adjustment's admin is; the snapshot holds the id only.
+  describe('the admins behind corrected lines', () => {
+    const corrected = (actorId: string) => ({
+      contentId: 'content-late',
+      contentName: 'Review Serum',
+      amount: 0,
+      basis: { daysLate: 3 },
+      correction: {
+        systemAmount: 30_000,
+        reason: 'Sudah izin telat',
+        actorId,
+        correctedAt: '2026-09-13T03:00:00.000Z',
+      },
+      corrections: [
+        {
+          action: 'corrected' as const,
+          oldAmount: 30_000,
+          newAmount: 0,
+          reason: 'Sudah izin telat',
+          actorId,
+          at: '2026-09-13T03:00:00.000Z',
+        },
+      ],
+    });
+
+    function withPenalty(
+      fixedRate: number,
+      actorId: string,
+    ): InvoiceSnapshotDto {
+      return {
+        ...snapshotOf(fixedRate),
+        penalty: {
+          amount: 0,
+          status: 'calculated',
+          lines: [corrected(actorId)],
+        },
+      };
+    }
+
+    beforeEach(() => {
+      prisma.users.findMany.mockResolvedValue([
+        { id: 'admin-7', name: 'Sinta Dewi', email: 'sinta@tofly.id' },
+        { id: 'admin-8', name: null, email: 'budi@tofly.id' },
+      ]);
+    });
+
+    it('names each correction on the detail, in the breakdown and in the snapshot', async () => {
+      pipeline = { 'contract-1': 'finalized' };
+      prisma.creators.findUnique.mockResolvedValue(row());
+      persist([
+        {
+          id: 'invoice-1',
+          contract_id: 'contract-1',
+          snapshot: withPenalty(5_500_000, 'admin-7'),
+          adjustments: [],
+        },
+      ]);
+
+      const detail = await service.detail('creator-1', TODAY);
+
+      expect(prisma.users.findMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: { in: ['admin-7'] } },
+        select: { id: true, name: true, email: true },
+      });
+      for (const line of [
+        detail?.components.penalty.lines[0],
+        detail?.snapshot?.penalty.lines[0],
+      ]) {
+        expect(line?.correction).toMatchObject({
+          actorId: 'admin-7',
+          actorName: 'Sinta Dewi',
+        });
+        expect(line?.corrections?.[0]).toMatchObject({
+          actorId: 'admin-7',
+          actorName: 'Sinta Dewi',
+        });
+      }
+    });
+
+    it("reads the names for all the creator's invoices in one query, an email standing in for a missing name", async () => {
+      prisma.creators.findUnique.mockResolvedValue(
+        row({
+          contracts: [
+            contractFor('renewal', -60, 60),
+            contractFor('first', -200, -61, '5000000'),
+          ],
+        }),
+      );
+      pipeline = { first: 'finalized', renewal: 'finalized' };
+      persist([
+        {
+          id: 'first-i',
+          contract_id: 'first',
+          snapshot: withPenalty(4_800_000, 'admin-8'),
+          adjustments: [],
+        },
+        {
+          id: 'renewal-i',
+          contract_id: 'renewal',
+          snapshot: withPenalty(5_500_000, 'admin-7'),
+          adjustments: [],
+        },
+      ]);
+
+      const invoices = await service.forCreator('creator-1', TODAY);
+
+      expect(prisma.users.findMany).toHaveBeenCalledTimes(1);
+      const [{ where }] = prisma.users.findMany.mock.calls[0];
+      expect([...where.id.in].sort()).toEqual(['admin-7', 'admin-8']);
+      const nameOn = (contractId: string) =>
+        invoices.find(({ contract }) => contract.id === contractId)?.snapshot
+          ?.penalty.lines[0].correction?.actorName;
+      expect(nameOn('first')).toBe('budi@tofly.id');
+      expect(nameOn('renewal')).toBe('Sinta Dewi');
+    });
+
+    it('names an admin no account answers for as Admin', async () => {
+      pipeline = { 'contract-1': 'finalized' };
+      prisma.creators.findUnique.mockResolvedValue(row());
+      prisma.users.findMany.mockResolvedValue([]);
+      persist([
+        {
+          id: 'invoice-1',
+          contract_id: 'contract-1',
+          snapshot: withPenalty(5_500_000, 'admin-gone'),
+          adjustments: [],
+        },
+      ]);
+
+      const detail = await service.detail('creator-1', TODAY);
+
+      expect(detail?.snapshot?.penalty.lines[0].correction?.actorName).toBe(
+        'Admin',
+      );
+    });
+
+    it('asks for no names when no line was corrected', async () => {
+      pipeline = { 'contract-1': 'finalized' };
+      prisma.creators.findUnique.mockResolvedValue(row());
+      persist([
+        {
+          id: 'invoice-1',
+          contract_id: 'contract-1',
+          snapshot: snapshotOf(5_500_000),
+          adjustments: [],
+        },
+        {
+          id: 'invoice-2',
+          contract_id: 'contract-2',
+          snapshot: null,
+          adjustments: [],
+        },
+      ]);
+
+      await service.detail('creator-1', TODAY);
+
+      expect(prisma.users.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('forCreator', () => {
     const renewed = row({
       contracts: [
@@ -1553,6 +1718,7 @@ describe('InvoicesService', () => {
           acknowledged_at: null,
           paid_at: null,
           adjustments: [],
+          adjustment_changes: [],
           rate_changes: [
             {
               id: 'change-1',
@@ -1597,6 +1763,61 @@ describe('InvoicesService', () => {
       const [invoice] = await service.forCreator('creator-1', TODAY);
 
       expect(invoice.rateChanges).toEqual([]);
+    });
+
+    // PBI-32 AC 8, 11: every edit and delete of an adjustment, and the version to acknowledge.
+    it('answers the adjustment edits and deletes oldest first, and the invoice version', async () => {
+      prisma.creators.findUnique.mockResolvedValue(row());
+      prisma.invoices.findMany.mockResolvedValue([
+        {
+          contract_id: 'contract-1',
+          snapshot: null,
+          acknowledged_at: null,
+          paid_at: null,
+          version: 3,
+          adjustments: [],
+          rate_changes: [],
+          adjustment_changes: [
+            {
+              id: 'change-1',
+              action: 'deleted',
+              old_amount: new Prisma.Decimal(50_000),
+              new_amount: null,
+              reason: 'Dobel',
+              created_at: new Date('2026-11-30T03:00:00.000Z'),
+              users: { email: 'rina@example.com', name: 'Rina' },
+            },
+          ],
+        },
+      ]);
+
+      const [invoice] = await service.forCreator('creator-1', TODAY);
+
+      expect(invoice.adjustmentChanges).toEqual([
+        {
+          id: 'change-1',
+          action: 'deleted',
+          oldAmount: 50_000,
+          newAmount: null,
+          reason: 'Dobel',
+          actorName: 'Rina',
+          createdAt: '2026-11-30T03:00:00.000Z',
+        },
+      ]);
+      expect(invoice.version).toBe(3);
+      const { select } = prisma.invoices.findMany.mock.calls[0][0];
+      expect(select.version).toBe(true);
+      expect(select.adjustment_changes).toEqual(ADJUSTMENT_CHANGES);
+    });
+
+    it('answers version 0 and no adjustment changes for an invoice without a saved row', async () => {
+      prisma.creators.findUnique.mockResolvedValue(row());
+      prisma.invoices.findMany.mockResolvedValue([]);
+
+      const [invoice] = await service.forCreator('creator-1', TODAY);
+
+      expect(invoice.adjustmentChanges).toEqual([]);
+      expect(invoice.version).toBe(0);
     });
 
     it('calculates a contract with no content from no content at all', async () => {
@@ -1667,6 +1888,7 @@ describe('InvoicesService', () => {
     const saved = (status: 'running' | 'finalized') => [
       {
         contract_id: 'contract-1',
+        adjustment_changes: [],
         rate_changes: [],
         status,
         snapshot: null,

@@ -14,6 +14,8 @@ import {
   toInvoiceContent,
   toInvoiceContract,
   toInvoiceItem,
+  withReplacedAdjustment,
+  withoutAdjustment,
   type InvoiceContentRow,
   type InvoiceContractRow,
   type InvoiceCreatorRow,
@@ -812,5 +814,87 @@ describe('namedAdjustmentDto', () => {
   it('leaves the name out of what Finalize and a frozen adjustment store', () => {
     expect(INVOICE_ADJUSTMENT_SELECT).not.toHaveProperty('users');
     expect(adjustmentDto(saved)).not.toHaveProperty('actorName');
+  });
+});
+
+// PBI-32 (32.2): an adjustment edited or deleted on a Final invoice moves its frozen list and its
+// totals the same way adding one does, and nothing else in the snapshot.
+describe('changing an adjustment in a frozen snapshot', () => {
+  const kept = {
+    id: 'adj-1',
+    amount: 200_000,
+    reason: 'Bonus event',
+    actorId: 'admin-1',
+    createdAt: '2026-09-10T02:00:00.000Z',
+  };
+  const other = { ...kept, id: 'adj-2', amount: -50_000, reason: 'Telat' };
+  // 1.000.000 calculated, + 200.000 - 50.000 adjusted.
+  const snapshot = {
+    adjustments: [kept, other],
+    rawTotal: 1_150_000,
+    total: 1_150_000,
+    floored: false,
+    finalizedTotal: 1_150_000,
+    penalty: { amount: 0 },
+  };
+
+  it('replaces the adjustment in place and moves the totals by the difference', () => {
+    const edited = { ...kept, amount: 150_000, reason: 'Bonus event dikoreksi' };
+
+    expect(withReplacedAdjustment(snapshot, edited)).toEqual({
+      ...snapshot,
+      adjustments: [edited, other],
+      rawTotal: 1_100_000,
+      total: 1_100_000,
+      floored: false,
+    });
+  });
+
+  it('removes the adjustment and takes its amount out of the totals', () => {
+    expect(withoutAdjustment(snapshot, 'adj-1')).toEqual({
+      ...snapshot,
+      adjustments: [other],
+      rawTotal: 950_000,
+      total: 950_000,
+      floored: false,
+    });
+  });
+
+  it('floors the total at zero when an edit takes it below, keeping the raw total', () => {
+    const edited = { ...other, amount: -2_000_000 };
+
+    expect(withReplacedAdjustment(snapshot, edited)).toMatchObject({
+      rawTotal: -800_000,
+      total: 0,
+      floored: true,
+    });
+  });
+
+  it('adds decimals without float drift', () => {
+    const cents = { ...snapshot, adjustments: [{ ...kept, amount: 0.1 }], rawTotal: 1_000_000.1 };
+
+    expect(withReplacedAdjustment(cents, { ...kept, amount: 0.2 }).rawTotal).toBe(1_000_000.2);
+  });
+
+  // The frozen Finalize total and every other part stay what Finalize froze.
+  it('leaves the total from Finalize and the components alone', () => {
+    const result = withoutAdjustment(snapshot, 'adj-2');
+
+    expect(result.finalizedTotal).toBe(1_150_000);
+    expect(result.penalty).toBe(snapshot.penalty);
+  });
+
+  it('never changes the snapshot it was given', () => {
+    const before = structuredClone(snapshot);
+
+    withReplacedAdjustment(snapshot, { ...kept, amount: 1 });
+    withoutAdjustment(snapshot, 'adj-1');
+
+    expect(snapshot).toEqual(before);
+  });
+
+  it('leaves the snapshot as it was for an adjustment it does not hold', () => {
+    expect(withoutAdjustment(snapshot, 'adj-9')).toEqual(snapshot);
+    expect(withReplacedAdjustment(snapshot, { ...kept, id: 'adj-9' })).toEqual(snapshot);
   });
 });

@@ -33,6 +33,10 @@ export interface InvoiceState {
   assertCanCancel(): void;
   /** An admin changes the contract's fixed rate (PBI-16 AC 8). */
   assertCanChangeRate(): void;
+  /** An admin corrects, removes or reverts one penalty or bonus line (PBI-32 AC 1, 12). */
+  assertCanCorrectLines(): void;
+  /** An admin edits or deletes an adjustment (PBI-32 AC 6, 12). */
+  assertCanChangeAdjustments(): void;
 }
 
 /** Why a proof is refused: the invoice is not waiting for one. */
@@ -108,6 +112,13 @@ export class RunningInvoiceState implements InvoiceState {
   assertCanCancel(): void {}
 
   assertCanChangeRate(): void {}
+
+  /** Nothing is frozen yet, so there is no system amount a correction could stand beside. */
+  assertCanCorrectLines(): never {
+    throw notFinalized();
+  }
+
+  assertCanChangeAdjustments(): void {}
 }
 
 /**
@@ -164,6 +175,16 @@ abstract class FrozenInvoiceState implements InvoiceState {
     throw rateLocked();
   }
 
+  /** Past finalizing the creator has accepted the amount, so no line moves under them (AC 12). */
+  assertCanCorrectLines(): void {
+    throw alreadyAcknowledged();
+  }
+
+  /** The creator accepted the amount these adjustments make up. */
+  assertCanChangeAdjustments(): void {
+    throw alreadyAcknowledged();
+  }
+
   private finalized(): ConflictException {
     return new ConflictException({
       code: 'INVOICE_FINALIZED',
@@ -180,6 +201,12 @@ export class FinalizedInvoiceState extends FrozenInvoiceState {
 
   /** A correction stays possible until the creator acknowledges (PBI-28 AC 11). */
   override assertCanAdjust(): void {}
+
+  /** The frozen lines are corrected in place, still Final, until the creator acknowledges (PBI-32 AC 5). */
+  override assertCanCorrectLines(): void {}
+
+  /** An adjustment can still be fixed until the creator acknowledges (PBI-32 AC 6). */
+  override assertCanChangeAdjustments(): void {}
 }
 
 /** The creator accepted the amount; the admin's payment proof is what comes next. */
@@ -250,6 +277,14 @@ export class CancelledInvoiceState implements InvoiceState {
 
   assertCanChangeRate(): never {
     throw rateLocked();
+  }
+
+  assertCanCorrectLines(): never {
+    throw cancelled();
+  }
+
+  assertCanChangeAdjustments(): never {
+    throw cancelled();
   }
 }
 

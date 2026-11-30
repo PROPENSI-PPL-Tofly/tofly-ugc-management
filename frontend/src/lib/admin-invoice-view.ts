@@ -56,6 +56,7 @@ export function adminInvoiceView(row: InvoiceRow, breakdown: InvoiceBreakdown): 
     // The admin's thread reads its own comments (InvoiceComments); none ride on the row.
     comments: [],
     rateChanges: breakdown.rateChanges,
+    adjustmentChanges: breakdown.adjustmentChanges,
   };
 }
 

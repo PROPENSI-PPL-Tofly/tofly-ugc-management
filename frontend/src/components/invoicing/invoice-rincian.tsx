@@ -5,6 +5,8 @@ import { InvoiceParts } from "@/components/creator-invoice/invoice-parts";
 import { InvoiceTabs } from "@/components/creator-invoice/invoice-tabs";
 import { CancelledInvoiceNotice, InvoiceTracker } from "@/components/creator-invoice/invoice-tracker";
 import { Button } from "@/components/ui/button";
+import type { AdjustmentControls } from "./adjustment-lines";
+import type { LineControls } from "./breakdown-popup";
 import { InvoiceDocumentButtons } from "./invoice-pdf-button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Modal } from "@/components/ui/modal";
@@ -46,6 +48,8 @@ export function InvoiceRincian({
   editor,
   upload,
   thread,
+  adjustmentControls,
+  lineControls,
   today = jakartaDay(),
 }: Readonly<{
   row: InvoiceRow;
@@ -62,6 +66,10 @@ export function InvoiceRincian({
   upload?: ReactNode;
   /** The invoice's comment thread, under its activity. */
   thread?: ReactNode;
+  /** Ubah and Hapus on each adjustment while the invoice can move (PBI-32, 32.4). */
+  adjustmentControls?: AdjustmentControls;
+  /** Ubah Nominal and Kembalikan ke Hitungan Sistem on each penalty and bonus line (PBI-32, 32.3). */
+  lineControls?: LineControls;
   /** The day the finalize hint is read against; Jakarta's, unless a test says otherwise. */
   today?: string;
 }>) {
@@ -126,7 +134,15 @@ export function InvoiceRincian({
           onSelect={setTab}
         >
           {tab === "rincian" ? (
-            <InvoiceParts invoice={view} onOpenContent={onOpenContent} totalName={label} proof={view.proof} />
+            <InvoiceParts
+              invoice={view}
+              onOpenContent={onOpenContent}
+              totalName={label}
+              proof={view.proof}
+              adjustmentControls={adjustmentControls}
+              lineControls={lineControls}
+              audience="admin"
+            />
           ) : (
             <div className="flex flex-col gap-4">
               {events.length === 0 ? (

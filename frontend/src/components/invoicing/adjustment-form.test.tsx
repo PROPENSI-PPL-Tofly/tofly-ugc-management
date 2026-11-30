@@ -12,6 +12,7 @@ import { AdjustmentForm } from "./adjustment-form";
 
 const moves = vi.hoisted(() => ({
   addInvoiceAdjustment: vi.fn(),
+  updateInvoiceAdjustment: vi.fn(),
 }));
 
 vi.mock("@/lib/invoice-actions.server", () => moves);
@@ -204,5 +205,119 @@ describe("AdjustmentForm", () => {
 
     expect(onClose).toHaveBeenCalled();
     expect(moves.addInvoiceAdjustment).not.toHaveBeenCalled();
+  });
+});
+
+// PBI-32 (32.4): "Ubah" opens the same form on one adjustment, filled with what it holds, under
+// the same rules as adding one (AC 6).
+describe("AdjustmentForm, editing one adjustment", () => {
+  const ADJUSTMENT = {
+    id: "22222222-2222-4222-8222-222222222222",
+    amount: -150000,
+    reason: "Salah hitung bonus",
+    createdAt: "2026-11-20T03:00:00Z",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    moves.updateInvoiceAdjustment.mockResolvedValue({ ok: true });
+  });
+
+  function edit(onMutated = vi.fn(), onStale?: (message: string) => void) {
+    render(
+      <AdjustmentForm
+        contractId={CONTRACT}
+        editing={ADJUSTMENT}
+        onClose={vi.fn()}
+        onMutated={onMutated}
+        onStale={onStale}
+      />,
+    );
+    return onMutated;
+  }
+
+  it("is titled Ubah Penyesuaian and opens on the adjustment's own amount and reason", () => {
+    edit();
+
+    expect(screen.getByRole("region", { name: "Ubah Penyesuaian" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Nominal (Rp)" })).toHaveValue("-150000");
+    expect(screen.getByRole("textbox", { name: "Alasan" })).toHaveValue("Salah hitung bonus");
+    expect(screen.getByText("Akan dicatat: − Rp150.000")).toBeInTheDocument();
+  });
+
+  it("saves the change to that adjustment, not a new one, then hands the invoice back", async () => {
+    const onMutated = edit();
+    fill("-100000", "  Salah hitung bonus event  ");
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() => expect(onMutated).toHaveBeenCalledOnce());
+    expect(moves.updateInvoiceAdjustment).toHaveBeenCalledExactlyOnceWith(CONTRACT, ADJUSTMENT.id, {
+      amount: "-100000",
+      reason: "  Salah hitung bonus event  ",
+    });
+    expect(moves.addInvoiceAdjustment).not.toHaveBeenCalled();
+  });
+
+  // AC 12: the creator acknowledged meanwhile, so the API answers 409 and the form stays open.
+  it("keeps the form open with the refusal when the edit is refused", async () => {
+    moves.updateInvoiceAdjustment.mockResolvedValue({
+      ok: false,
+      code: "INVOICE_ALREADY_ACKNOWLEDGED",
+      message: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+    });
+    const onMutated = edit();
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Invoice sudah di-acknowledge creator"),
+    );
+    expect(screen.getByRole("region", { name: "Ubah Penyesuaian" })).toBeInTheDocument();
+    expect(onMutated).not.toHaveBeenCalled();
+  });
+
+  // Review of #282: the host reads the invoice again, so Ubah and Hapus go with the moment.
+  it("tells the host the creator acknowledged meanwhile, with what the admin is told", async () => {
+    moves.updateInvoiceAdjustment.mockResolvedValue({
+      ok: false,
+      code: "INVOICE_ALREADY_ACKNOWLEDGED",
+      message: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+    });
+    const onStale = vi.fn();
+    edit(vi.fn(), onStale);
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() =>
+      expect(onStale).toHaveBeenCalledExactlyOnceWith(
+        "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+      ),
+    );
+  });
+
+  it("tells the host nothing on any other refusal", async () => {
+    moves.updateInvoiceAdjustment.mockResolvedValue({
+      ok: false,
+      code: "ADJUSTMENT_NOT_FOUND",
+      message: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
+    });
+    const onStale = vi.fn();
+    edit(vi.fn(), onStale);
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    await vi.waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Penyesuaian tidak ditemukan."));
+    expect(onStale).not.toHaveBeenCalled();
+  });
+
+  it("refuses a zero as adding one does, and sends nothing", () => {
+    edit();
+    fill("0", "Salah hitung bonus");
+
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+
+    expect(screen.getByText(AMOUNT_INVALID)).toBeInTheDocument();
+    expect(moves.updateInvoiceAdjustment).not.toHaveBeenCalled();
   });
 });

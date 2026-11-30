@@ -7,6 +7,8 @@
 
 import { formatDate, formatDeduction, formatJakartaDay, formatRupiah, formatTimestamp } from "./format";
 import { DATA_STATE_LABELS, type DataState } from "./link-performance";
+import type { AdjustmentChange } from "./adjustment-change";
+import type { LineTarget } from "./line-correction";
 import type { RateChange } from "./rate-change";
 
 /** The columns that open a popup, in the table's order. */
@@ -50,6 +52,18 @@ export interface SpecificBonusLine {
   amount: number;
 }
 
+/**
+ * A penalty or bonus line an admin corrected after Finalize (PBI-32): what Finalize froze and why
+ * it changed. Absent on a line at its system amount.
+ */
+export interface LineCorrection {
+  /** What Finalize froze; the line's amount is the corrected one. */
+  systemAmount: number;
+  reason: string;
+  /** ISO instant. */
+  correctedAt: string;
+}
+
 /** The highest performance tier a content reached on one platform. */
 export interface PerformanceBonusLine {
   kind: "performance";
@@ -74,6 +88,8 @@ export interface PerformanceBonusLine {
   state?: DataState | null;
   /** When an admin typed the numbers in, ISO; null when never. */
   manualAt?: string | null;
+  /** Set while an admin's correction stands (PBI-32). */
+  correction?: LineCorrection;
 }
 
 export type BonusLine = SpecificBonusLine | PerformanceBonusLine;
@@ -103,6 +119,8 @@ export interface PenaltyLine {
   amount: number;
   /** True while the days still count: the content is not in and the cap is not reached. */
   ongoing: boolean;
+  /** Set while an admin's correction stands (PBI-32). */
+  correction?: LineCorrection;
 }
 
 /** One creator's running invoice, column by column, as the popups read it. */
@@ -110,6 +128,8 @@ export interface InvoiceBreakdown {
   creatorName: string;
   /** Every change of the fixed rate while the invoice ran (PBI-16). */
   rateChanges?: RateChange[];
+  /** Every edit and delete of an adjustment (PBI-32, 32.4). */
+  adjustmentChanges?: AdjustmentChange[];
   fixed: {
     period: FixedPeriod;
     total: number;
@@ -144,6 +164,10 @@ export interface BreakdownPopupLine {
   detail: string;
   amount: string;
   tone: BreakdownTone;
+  /** Why an admin corrected the line, and what Finalize froze; absent on an uncorrected line. */
+  correction?: { reason: string; systemAmount: string };
+  /** What Ubah Nominal needs (PBI-32, 32.3); absent on a line 32.1 cannot correct. */
+  movable?: { target: LineTarget; amount: number; reason: string };
 }
 
 export interface BreakdownPopupView {
@@ -254,6 +278,27 @@ function bonusDetail(line: BonusLine): string {
   return [platform, reached, tier, ...sourceDetail(line)].join(" · ");
 }
 
+/** A corrected line's reason and frozen amount, for the Rincian to say; nothing on any other. */
+function correctionOf(line: { correction?: LineCorrection }): Pick<Described, "correction"> {
+  const { correction } = line;
+  return correction ? { correction: { reason: correction.reason, systemAmount: formatRupiah(correction.systemAmount) } } : {};
+}
+
+/**
+ * What Ubah Nominal needs of a line 32.1 can correct (PBI-32, 32.3): where to send it, the amount
+ * to start from and the reason it stands under. 32.1 routes a line by its content, so one that
+ * cannot be traced to a content has nothing to move.
+ */
+function movableOf(
+  line: { contentId: string | null; amount: number; correction?: LineCorrection },
+  targetOf: (contentId: string) => LineTarget,
+): Pick<Described, "movable"> {
+  if (line.contentId === null) return {};
+  return {
+    movable: { target: targetOf(line.contentId), amount: line.amount, reason: line.correction?.reason ?? "" },
+  };
+}
+
 /** One bonus line, its detail ending with the invoice's lock wording ("" while it runs). */
 function bonus(line: BonusLine, lock: string): Described {
   // A line that earned nothing (no data, or below Tier 1) reads "Rp0", never "+ Rp0"; one still
@@ -266,6 +311,9 @@ function bonus(line: BonusLine, lock: string): Described {
     detail: bonusDetail(line) + lock,
     amount: waiting ? WAITING_FOR_DATA : amount,
     tone: "plain",
+    ...(line.kind === "performance" && correctionOf(line)),
+    ...(line.kind === "performance" &&
+      movableOf(line, (contentId) => ({ component: "bonus", contentId, platform: line.platform }))),
   };
 }
 
@@ -310,6 +358,8 @@ function penalty(line: PenaltyLine): Described {
     detail: line.ongoing ? `${counted} · berjalan` : counted,
     amount: formatDeduction(line.amount),
     tone: "danger",
+    ...correctionOf(line),
+    ...movableOf(line, (contentId) => ({ component: "penalty", contentId })),
   };
 }
 

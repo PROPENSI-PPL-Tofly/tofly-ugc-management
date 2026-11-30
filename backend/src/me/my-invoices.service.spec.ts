@@ -76,6 +76,8 @@ function view(contractId: string, overrides: Partial<InvoiceView> = {}) {
     acknowledgedAt: null,
     paidAt: null,
     rateChanges: [],
+    adjustmentChanges: [],
+    version: 0,
     ...overrides,
   } as InvoiceView;
 }
@@ -158,12 +160,40 @@ describe('MyInvoicesService', () => {
       createdAt: '2026-11-25T03:00:00.000Z',
     };
     const { service } = stubs([
-      view('current', { rateChanges: [{ ...change, actorName: 'rina@example.com' }] }),
+      view('current', {
+        rateChanges: [{ ...change, actorName: 'rina@example.com' }],
+      }),
     ]);
 
     const { items } = await service.list(CREATOR, TODAY);
 
     expect(items[0].rateChanges).toEqual([change]);
+  });
+
+  // PBI-32 AC 8, OWASP A01: the creator reads each adjustment edit and delete, not who made it, and
+  // the version they must name to acknowledge (AC 11).
+  it('answers the adjustment changes without naming the admin, and the version', async () => {
+    const change = {
+      id: 'change-1',
+      action: 'updated' as const,
+      oldAmount: 200_000,
+      newAmount: 150_000,
+      reason: 'Salah input',
+      createdAt: '2026-11-30T03:00:00.000Z',
+    };
+    const { service } = stubs([
+      view('current', {
+        adjustmentChanges: [{ ...change, actorName: 'Rina Wijaya' }],
+        version: 7,
+      }),
+    ]);
+
+    const { items } = await service.list(CREATOR, TODAY);
+
+    expect(items[0].adjustmentChanges).toEqual([
+      { ...change, actorName: null },
+    ]);
+    expect(items[0].version).toBe(7);
   });
 
   // OWASP Top 10:2025 A01 (Broken Access Control): which admin recorded an adjustment is the
@@ -202,6 +232,130 @@ describe('MyInvoicesService', () => {
     expect(item.adjustments).toEqual([
       { ...ADJUSTMENT_FOR_CREATOR, actorName: 'Sinta Dewi' },
     ]);
+    expect(JSON.stringify(item)).not.toContain(ADMIN);
+  });
+
+  // PBI-32 AC 10, OWASP A01: the creator reads a corrected line's system amount and reason, as
+  // "Disesuaikan Admin" shows them, but never which admin's id made or reverted the correction.
+  it('answers a corrected line without the admin id, in the breakdown and in the snapshot', async () => {
+    const corrected = {
+      contentId: 'content-late',
+      contentName: 'Review Serum',
+      amount: 0,
+      basis: { daysLate: 3 },
+      correction: {
+        systemAmount: 30_000,
+        reason: 'Sudah izin telat',
+        actorId: ADMIN,
+        correctedAt: '2026-10-06T03:00:00.000Z',
+      },
+      corrections: [
+        {
+          action: 'corrected' as const,
+          oldAmount: 30_000,
+          newAmount: 0,
+          reason: 'Sudah izin telat',
+          actorId: ADMIN,
+          at: '2026-10-06T03:00:00.000Z',
+        },
+      ],
+    };
+    const penalty = {
+      amount: 0,
+      status: 'calculated' as const,
+      lines: [corrected],
+    };
+    const frozen = { ...snapshot(), penalty };
+    const { service } = stubs([
+      view('earlier', {
+        invoiceStatus: 'finalized',
+        components: {
+          fixedRate: frozen.fixedRate,
+          additionalContent: frozen.additionalContent,
+          performanceBonus: frozen.performanceBonus,
+          penalty,
+        },
+        snapshot: frozen,
+      }),
+    ]);
+
+    const [item] = (await service.list(CREATOR, TODAY)).items;
+
+    const forCreator = {
+      contentId: 'content-late',
+      contentName: 'Review Serum',
+      amount: 0,
+      basis: { daysLate: 3 },
+      correction: {
+        systemAmount: 30_000,
+        reason: 'Sudah izin telat',
+        correctedAt: '2026-10-06T03:00:00.000Z',
+      },
+      corrections: [
+        {
+          action: 'corrected',
+          oldAmount: 30_000,
+          newAmount: 0,
+          reason: 'Sudah izin telat',
+          at: '2026-10-06T03:00:00.000Z',
+        },
+      ],
+    };
+    expect(item.components.penalty.lines).toEqual([forCreator]);
+    expect(item.snapshot?.penalty.lines).toEqual([forCreator]);
+    expect(item.snapshot?.fixedRate).toEqual(component(1_000_000));
+    expect(JSON.stringify(item)).not.toContain(ADMIN);
+  });
+
+  // PBI-32 AC 8: Aktivitas names who corrected a line for the creator too, by name, never by id.
+  it('keeps the name of the admin who corrected a line, without their id', async () => {
+    const named = {
+      contentId: 'content-late',
+      contentName: 'Review Serum',
+      amount: 0,
+      basis: {},
+      correction: {
+        systemAmount: 30_000,
+        reason: 'Sudah izin telat',
+        actorId: ADMIN,
+        actorName: 'Sinta Dewi',
+        correctedAt: '2026-10-06T03:00:00.000Z',
+      },
+      corrections: [
+        {
+          action: 'corrected' as const,
+          oldAmount: 30_000,
+          newAmount: 0,
+          reason: 'Sudah izin telat',
+          actorId: ADMIN,
+          actorName: 'Sinta Dewi',
+          at: '2026-10-06T03:00:00.000Z',
+        },
+      ],
+    };
+    const penalty = {
+      amount: 0,
+      status: 'calculated' as const,
+      lines: [named],
+    };
+    const frozen = { ...snapshot(), penalty };
+    const { service } = stubs([
+      view('earlier', {
+        invoiceStatus: 'finalized',
+        components: { ...view('earlier').components, penalty },
+        snapshot: frozen,
+      }),
+    ]);
+
+    const [item] = (await service.list(CREATOR, TODAY)).items;
+
+    for (const line of [
+      item.components.penalty.lines[0],
+      item.snapshot?.penalty.lines[0],
+    ]) {
+      expect(line?.correction?.actorName).toBe('Sinta Dewi');
+      expect(line?.corrections?.[0].actorName).toBe('Sinta Dewi');
+    }
     expect(JSON.stringify(item)).not.toContain(ADMIN);
   });
 

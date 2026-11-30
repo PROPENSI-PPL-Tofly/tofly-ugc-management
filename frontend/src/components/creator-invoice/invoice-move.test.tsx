@@ -69,7 +69,8 @@ describe("InvoiceMove", () => {
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
 
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("Invoice sudah di-acknowledge."));
-    expect(acknowledgeInvoice).toHaveBeenCalledWith(CONTRACT);
+    // No version on screen: the backend checks none (PBI-32, AC 11).
+    expect(acknowledgeInvoice).toHaveBeenCalledWith(CONTRACT, undefined);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -122,5 +123,51 @@ describe("InvoiceMove", () => {
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Konfirmasi" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Permintaan tidak dapat diproses. Coba lagi.");
+  });
+});
+
+// PBI-32 (32.4): an invoice an admin changed after the creator opened it is not acknowledged; the
+// creator is told so and the page reads it again (AC 11).
+describe("InvoiceMove, an invoice that changed after it was opened", () => {
+  const CHANGED = {
+    ok: false as const,
+    code: "INVOICE_CHANGED",
+    message: "Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.",
+  };
+
+  beforeEach(() => {
+    vi.mocked(acknowledgeInvoice).mockReset().mockResolvedValue({ ok: true });
+  });
+
+  function acknowledge(onStale = vi.fn(), version: number | undefined = 3) {
+    render(<InvoiceMove action="acknowledge" contractId={CONTRACT} version={version} onDone={vi.fn()} onStale={onStale} />);
+    fireEvent.click(screen.getByRole("button", { name: "Acknowledge Invoice" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
+    return onStale;
+  }
+
+  it("acknowledges the version the creator opened", async () => {
+    acknowledge();
+
+    await waitFor(() => expect(acknowledgeInvoice).toHaveBeenCalledWith(CONTRACT, 3));
+  });
+
+  it("says the invoice just changed, keeps the question open and reads the page again", async () => {
+    vi.mocked(acknowledgeInvoice).mockResolvedValue(CHANGED);
+
+    const onStale = acknowledge();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(CHANGED.message);
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(onStale).toHaveBeenCalledOnce();
+  });
+
+  it("reads nothing again for any other refusal", async () => {
+    vi.mocked(acknowledgeInvoice).mockResolvedValue({ ok: false, code: "FORBIDDEN", message: "Akses ditolak" });
+
+    const onStale = acknowledge();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Akses ditolak");
+    expect(onStale).not.toHaveBeenCalled();
   });
 });

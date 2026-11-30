@@ -11,7 +11,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { AuditLogger } from '../audit/audit-logger.js';
+import { AuditLogger, type AuditEntry } from '../audit/audit-logger.js';
 import { jakartaDay, joinName } from '../creators/evergreen.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type {
@@ -24,12 +24,15 @@ import {
   adjustedTotals,
   type AdjustableSnapshot,
   withAdjustment,
+  withReplacedAdjustment,
+  withoutAdjustment,
   adjustmentDto,
+  savedSnapshot,
   sumAdjustments,
   toInvoiceContent,
   toInvoiceContract,
 } from './invoice-rows.js';
-import { invoiceState } from './invoice-lifecycle.js';
+import { invoiceState, type InvoiceState } from './invoice-lifecycle.js';
 import type { ManualAdjustmentInput } from './manual-adjustment.js';
 import { calculateInvoice } from './invoice-calculator.js';
 import { lockContractRow } from './contract-lock.js';
@@ -45,6 +48,14 @@ import {
 } from './last-sync.js';
 import { lockDeliveredLinks, toFrozenLink } from './frozen-links.js';
 import { bonusDataGaps, type BonusDataGapsDto } from './bonus-data-gaps.js';
+import type { InvoiceLine } from './invoice-component.js';
+import {
+  correctLine,
+  revertLine,
+  type LineChange,
+  type LineCorrectionInput,
+  type LineKey,
+} from './line-correction.js';
 
 // The admin's commands on a running invoice (PBI-12): recording a manual adjustment and
 // finalizing the invoice into its frozen snapshot. The reads stay in InvoicesService. This is
@@ -58,6 +69,7 @@ export type InvoiceCommandClient = Pick<
   | 'contracts'
   | 'invoices'
   | 'invoice_adjustments'
+  | 'invoice_adjustment_changes'
   | '$queryRaw'
   | '$transaction'
 >;
@@ -68,7 +80,26 @@ export interface InvoiceCommands {
     contractId: string,
     input: ManualAdjustmentInput,
     actorUserId: string,
-  ): Promise<InvoiceAdjustmentDto & { invoiceStatus: AdjustableStatus }>;
+  ): Promise<
+    InvoiceAdjustmentDto & { invoiceStatus: AdjustableStatus; version: number }
+  >;
+
+  /** PBI-32 (32.2): an adjustment at a new amount and reason, until the creator acknowledges (AC 6). */
+  updateAdjustment(
+    contractId: string,
+    adjustmentId: string,
+    input: ManualAdjustmentInput,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<AdjustmentChangeResult>;
+
+  /** PBI-32 (32.2): an adjustment taken off the invoice, until the creator acknowledges (AC 6, 7). */
+  deleteAdjustment(
+    contractId: string,
+    adjustmentId: string,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<AdjustmentChangeResult>;
 
   finalize(
     contractId: string,
@@ -84,6 +115,124 @@ export interface InvoiceCommands {
     /** The links the bonus still waited on when it was frozen (AC 9). */
     bonusDataGaps: BonusDataGapsDto;
   }>;
+
+  /** PBI-32: one frozen penalty or bonus line at a new amount; 0 removes it (AC 2). */
+  correctLine(
+    contractId: string,
+    key: LineKey,
+    input: LineCorrectionInput,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<LineCorrectionResult>;
+
+  /** PBI-32: one corrected line back at the amount Finalize froze (AC 4). */
+  revertLine(
+    contractId: string,
+    key: LineKey,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<LineCorrectionResult>;
+}
+
+/** What a line correction answers: the line as it now stands and the snapshot around it (AC 9). */
+export interface LineCorrectionResult {
+  invoiceStatus: 'finalized';
+  line: InvoiceLine;
+  snapshot: InvoiceSnapshotDto;
+  /** The invoice's version after the change, the one an acknowledgement must name. */
+  version: number;
+}
+
+/** What an adjustment edit or delete answers (AC 9). */
+export interface AdjustmentChangeResult {
+  invoiceStatus: AdjustableStatus;
+  /** The invoice's version after the change, the one an acknowledgement must name. */
+  version: number;
+  /** The adjustment as it now stands; null once deleted. */
+  adjustment: InvoiceAdjustmentDto | null;
+  /** The frozen snapshot as it now stands; null while the invoice still runs. */
+  snapshot: InvoiceSnapshotDto | null;
+}
+
+/** The invoice a change works on, read under the contract lock. */
+const LOCKED_INVOICE_SELECT = {
+  id: true,
+  status: true,
+  version: true,
+  snapshot: true,
+  contracts: {
+    select: {
+      creators: {
+        select: {
+          id: true,
+          first_name: true,
+          middle_name: true,
+          last_name: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.invoicesSelect;
+
+type LockedInvoice = Prisma.invoicesGetPayload<{
+  select: typeof LOCKED_INVOICE_SELECT;
+}>;
+
+/** An adjustment as an edit or delete reads it. */
+type SavedAdjustment = Prisma.invoice_adjustmentsGetPayload<{
+  select: typeof INVOICE_ADJUSTMENT_SELECT;
+}>;
+
+/** What one change will do, worked out from what was read before anything is written. */
+interface InvoiceChangePlan<R> {
+  /** The frozen snapshot as it will stand, when the change moves it. */
+  snapshot?: InvoiceSnapshotDto;
+  /** Writes the change's own rows, once the invoice's version is claimed. */
+  write?: (tx: Prisma.TransactionClient) => Promise<unknown>;
+  /** The Log Aktivitas entry; the invoice and its creator are filled in by changeInvoice. */
+  audit: Pick<AuditEntry, 'action' | 'oldValues' | 'newValues' | 'note'>;
+  result: R;
+}
+
+/** One change to an invoice for changeInvoice: who may make it, and what it does. */
+interface InvoiceChange<R> {
+  /** Throws why the invoice's state refuses the change. */
+  allowed(state: InvoiceState): void;
+  plan(
+    tx: Prisma.TransactionClient,
+    invoice: LockedInvoice,
+  ): Promise<InvoiceChangePlan<R>>;
+}
+
+function adjustmentNotFound(): NotFoundException {
+  return new NotFoundException({
+    code: 'ADJUSTMENT_NOT_FOUND',
+    message: 'Penyesuaian tidak ditemukan',
+  });
+}
+
+/** A Final invoice's snapshot, refused rather than rebuilt from a guess when it cannot be read. */
+function frozenSnapshot(snapshot: Prisma.JsonValue): InvoiceSnapshotDto {
+  const read = savedSnapshot(snapshot);
+  if (!read) {
+    throw codeError(
+      'INVOICE_SNAPSHOT_UNREADABLE',
+      'Rincian invoice tidak dapat dibaca',
+    );
+  }
+  return read;
+}
+
+/** An amount as the database keeps it. */
+function decimal(amount: number): Prisma.Decimal {
+  return new Prisma.Decimal(amount.toFixed(2));
+}
+
+/** How Log Aktivitas names a line, e.g. Penalti "Review Serum" or Bonus Performa "X" (TikTok). */
+function lineLabel(key: LineKey, contentName: string): string {
+  if (key.component === 'penalty') return `Penalti "${contentName}"`;
+  const platform = key.platform === 'tiktok' ? 'TikTok' : 'Instagram';
+  return `Bonus Performa "${contentName}" (${platform})`;
 }
 
 /** A finalize with no body: the admin has not accepted freezing a pending performance bonus. */
@@ -119,14 +268,19 @@ export class InvoiceCommandService implements InvoiceCommands {
     private readonly audit: AuditLogger = new AuditLogger(),
     @Optional()
     @Inject(CREATOR_NOTIFIER)
-    private readonly notifier: Pick<CreatorNotifier, 'invoiceFinalized'> = noCreatorEmail,
+    private readonly notifier: Pick<
+      CreatorNotifier,
+      'invoiceFinalized'
+    > = noCreatorEmail,
   ) {}
 
   async addAdjustment(
     contractId: string,
     input: ManualAdjustmentInput,
     actorUserId: string,
-  ): Promise<InvoiceAdjustmentDto & { invoiceStatus: AdjustableStatus }> {
+  ): Promise<
+    InvoiceAdjustmentDto & { invoiceStatus: AdjustableStatus; version: number }
+  > {
     return this.prisma.$transaction(
       async (tx) => {
         await lockContractRow(tx, contractId);
@@ -136,7 +290,7 @@ export class InvoiceCommandService implements InvoiceCommands {
           where: { contract_id: contractId },
           create: { contract_id: contractId },
           update: {},
-          select: { id: true, status: true, snapshot: true },
+          select: { id: true, status: true, snapshot: true, version: true },
         });
 
         invoiceState(invoice.status).assertCanAdjust();
@@ -144,7 +298,7 @@ export class InvoiceCommandService implements InvoiceCommands {
         const saved = await tx.invoice_adjustments.create({
           data: {
             invoice_id: invoice.id,
-            amount: new Prisma.Decimal(input.amount.toFixed(2)),
+            amount: decimal(input.amount),
             reason: input.reason,
             actor_user_id: actorUserId,
           },
@@ -152,28 +306,177 @@ export class InvoiceCommandService implements InvoiceCommands {
         });
 
         const adjustment = adjustmentDto(saved);
-        if (invoice.status === 'running') {
-          // Still running in the database; the API names it as the pipeline does.
-          return { ...adjustment, invoiceStatus: 'accruing' };
-        }
+        const frozen = invoice.status === 'finalized';
+        const version = invoice.version + 1;
 
-        // Frozen numbers move only here, and only while nobody has acknowledged them.
+        // Frozen numbers move only here, and only while nobody has acknowledged them; either way
+        // the version moves, so a creator who read the old amount reads again (PBI-32 AC 11).
         const updated = await tx.invoices.updateMany({
-          where: { id: invoice.id, status: 'finalized' },
+          where: {
+            id: invoice.id,
+            status: invoice.status,
+            version: invoice.version,
+          },
           data: {
-            snapshot: withAdjustment(
-              invoice.snapshot as unknown as AdjustableSnapshot,
-              adjustment,
-            ) as unknown as Prisma.InputJsonValue,
+            version,
+            ...(frozen && {
+              snapshot: withAdjustment(
+                invoice.snapshot as unknown as AdjustableSnapshot,
+                adjustment,
+              ) as unknown as Prisma.InputJsonValue,
+            }),
           },
         });
         if (updated.count !== 1) {
           throw codeError('INVOICE_FINALIZED', 'Invoice sudah difinalisasi');
         }
-        return { ...adjustment, invoiceStatus: 'finalized' };
+        // Still running in the database; the API names it as the pipeline does.
+        return {
+          ...adjustment,
+          invoiceStatus: frozen ? 'finalized' : 'accruing',
+          version,
+        };
       },
       { isolationLevel: 'ReadCommitted' },
     );
+  }
+
+  async updateAdjustment(
+    contractId: string,
+    adjustmentId: string,
+    input: ManualAdjustmentInput,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<AdjustmentChangeResult> {
+    return this.changeAdjustment(
+      contractId,
+      adjustmentId,
+      actorUserId,
+      (saved, invoiceId) => {
+        const before = adjustmentDto(saved);
+        const after = { ...before, amount: input.amount, reason: input.reason };
+        return {
+          after,
+          snapshotOf: (snapshot) => withReplacedAdjustment(snapshot, after),
+          action: 'invoice_adjustment_updated',
+          note: `Penyesuaian: ${input.reason}`,
+          write: async (tx) => {
+            await tx.invoice_adjustments.update({
+              where: { id: saved.id },
+              data: { amount: decimal(input.amount), reason: input.reason },
+            });
+            await tx.invoice_adjustment_changes.create({
+              data: {
+                invoice_id: invoiceId,
+                adjustment_id: saved.id,
+                action: 'updated',
+                old_amount: saved.amount,
+                new_amount: decimal(input.amount),
+                reason: input.reason,
+                actor_user_id: actorUserId,
+                created_at: landedAt(now),
+              },
+            });
+          },
+        };
+      },
+    );
+  }
+
+  async deleteAdjustment(
+    contractId: string,
+    adjustmentId: string,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<AdjustmentChangeResult> {
+    return this.changeAdjustment(
+      contractId,
+      adjustmentId,
+      actorUserId,
+      (saved, invoiceId) => ({
+        after: null,
+        snapshotOf: (snapshot) => withoutAdjustment(snapshot, saved.id),
+        action: 'invoice_adjustment_deleted',
+        // A delete asks for no reason of its own: the history keeps what the adjustment was for.
+        note: `Penyesuaian dihapus: ${saved.reason}`,
+        write: async (tx) => {
+          await tx.invoice_adjustments.delete({ where: { id: saved.id } });
+          await tx.invoice_adjustment_changes.create({
+            data: {
+              invoice_id: invoiceId,
+              adjustment_id: saved.id,
+              action: 'deleted',
+              old_amount: saved.amount,
+              new_amount: null,
+              reason: saved.reason,
+              actor_user_id: actorUserId,
+              created_at: landedAt(now),
+            },
+          });
+        },
+      }),
+    );
+  }
+
+  /**
+   * An edit or a delete of one adjustment: found only within the invoice the path names (OWASP
+   * A01), refused once the creator acknowledged (AC 12), and on a Final invoice moving the frozen
+   * list and total with it (AC 9).
+   */
+  private changeAdjustment(
+    contractId: string,
+    adjustmentId: string,
+    actorUserId: string,
+    describe: (
+      saved: SavedAdjustment,
+      invoiceId: string,
+    ) => {
+      after: InvoiceAdjustmentDto | null;
+      snapshotOf: (snapshot: InvoiceSnapshotDto) => InvoiceSnapshotDto;
+      action: 'invoice_adjustment_updated' | 'invoice_adjustment_deleted';
+      note: string;
+      write: (tx: Prisma.TransactionClient) => Promise<void>;
+    },
+  ): Promise<AdjustmentChangeResult> {
+    return this.changeInvoice(contractId, actorUserId, {
+      allowed: (state) => state.assertCanChangeAdjustments(),
+      plan: async (tx, invoice) => {
+        const saved = await tx.invoice_adjustments.findFirst({
+          where: { id: adjustmentId, invoice_id: invoice.id },
+          select: INVOICE_ADJUSTMENT_SELECT,
+        });
+        if (!saved) throw adjustmentNotFound();
+
+        const change = describe(saved, invoice.id);
+        // A running invoice has no snapshot: its total is still worked out live.
+        const frozen =
+          invoice.snapshot === null ? null : frozenSnapshot(invoice.snapshot);
+        const snapshot = frozen && change.snapshotOf(frozen);
+
+        return {
+          snapshot: snapshot ?? undefined,
+          write: change.write,
+          audit: {
+            action: change.action,
+            oldValues: {
+              amount: saved.amount.toNumber(),
+              ...(frozen && { total: frozen.total }),
+            },
+            newValues: {
+              amount: change.after?.amount ?? null,
+              ...(snapshot && { total: snapshot.total }),
+            },
+            note: change.note,
+          },
+          result: {
+            invoiceStatus: invoiceState(invoice.status)
+              .pipelineStatus as AdjustableStatus,
+            adjustment: change.after,
+            snapshot,
+          },
+        };
+      },
+    });
   }
 
   // A first look, without a lock, so a refused Finalize never reaches the platforms and moves
@@ -258,15 +561,13 @@ export class InvoiceCommandService implements InvoiceCommands {
 
         if (!contract) this.contractNotFound();
 
-        const invoiceContract = toInvoiceContract(
-          {
-            id: contract.id,
-            start_date: contract.start_date,
-            end_date: contract.end_date,
-            content_quota: contract.content_quota,
-            fixed_rate: contract.fixed_rate,
-          },
-        );
+        const invoiceContract = toInvoiceContract({
+          id: contract.id,
+          start_date: contract.start_date,
+          end_date: contract.end_date,
+          content_quota: contract.content_quota,
+          fixed_rate: contract.fixed_rate,
+        });
 
         assertContractEnded(invoiceContract, today);
 
@@ -274,7 +575,7 @@ export class InvoiceCommandService implements InvoiceCommands {
           where: { contract_id: contractId },
           create: { contract_id: contractId },
           update: {},
-          select: { id: true, status: true },
+          select: { id: true, status: true, version: true },
         });
 
         invoiceState(invoice.status).assertCanFinalize();
@@ -320,9 +621,15 @@ export class InvoiceCommandService implements InvoiceCommands {
         };
 
         const updated = await tx.invoices.updateMany({
-          where: { id: invoice.id, status: 'running' },
+          where: {
+            id: invoice.id,
+            status: 'running',
+            version: invoice.version,
+          },
           data: {
             status: 'finalized',
+            // The frozen amount is new: whoever read the invoice before reads it again (PBI-32).
+            version: invoice.version + 1,
             snapshot: snapshot as unknown as Prisma.InputJsonValue,
             finalized_at: today,
             finalized_by: finalizedBy,
@@ -360,6 +667,143 @@ export class InvoiceCommandService implements InvoiceCommands {
     return finalized;
   }
 
+  async correctLine(
+    contractId: string,
+    key: LineKey,
+    input: LineCorrectionInput,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<LineCorrectionResult> {
+    return this.changeLine(
+      contractId,
+      actorUserId,
+      (snapshot) =>
+        correctLine(snapshot, key, input, {
+          actorId: actorUserId,
+          at: landedAt(now),
+        }),
+      (line) => `${lineLabel(key, line.contentName)}: ${input.reason}`,
+    );
+  }
+
+  async revertLine(
+    contractId: string,
+    key: LineKey,
+    actorUserId: string,
+    now?: Date,
+  ): Promise<LineCorrectionResult> {
+    return this.changeLine(
+      contractId,
+      actorUserId,
+      (snapshot) =>
+        revertLine(snapshot, key, { actorId: actorUserId, at: landedAt(now) }),
+      (line) =>
+        `${lineLabel(key, line.contentName)}: dikembalikan ke hitungan sistem`,
+    );
+  }
+
+  /** One penalty or bonus line of a Final invoice changed in place on its snapshot (AC 5). */
+  private changeLine(
+    contractId: string,
+    actorUserId: string,
+    change: (snapshot: InvoiceSnapshotDto) => LineChange<InvoiceSnapshotDto>,
+    note: (line: InvoiceLine) => string,
+  ): Promise<LineCorrectionResult> {
+    return this.changeInvoice(contractId, actorUserId, {
+      allowed: (state) => state.assertCanCorrectLines(),
+      plan: async (_tx, invoice) => {
+        const snapshot = frozenSnapshot(invoice.snapshot);
+        const changed = change(snapshot);
+        return {
+          snapshot: changed.snapshot,
+          audit: {
+            action: 'invoice_line_corrected',
+            oldValues: { total: snapshot.total, amount: changed.oldAmount },
+            newValues: {
+              total: changed.snapshot.total,
+              amount: changed.newAmount,
+            },
+            note: note(changed.line),
+          },
+          result: {
+            invoiceStatus: 'finalized' as const,
+            line: changed.line,
+            snapshot: changed.snapshot,
+          },
+        };
+      },
+    });
+  }
+
+  /**
+   * Every change to what an invoice pays after it opened, as one template (PBI-32): lock the
+   * contract, read the invoice, ask its state, work the change out, then claim the next version
+   * with an update guarded on the status and version that were read. Only once that claim holds
+   * are the change's own rows and its Log Aktivitas entry written, all in the one transaction, so
+   * they land together or not at all (OWASP A08, A09:2025). An acknowledgement that names the old
+   * version is refused from then on (AC 11).
+   */
+  private async changeInvoice<R>(
+    contractId: string,
+    actorUserId: string,
+    change: InvoiceChange<R>,
+  ): Promise<R & { version: number }> {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await lockContractRow(tx, contractId);
+        const invoice = await tx.invoices.findUnique({
+          where: { contract_id: contractId },
+          select: LOCKED_INVOICE_SELECT,
+        });
+
+        if (!invoice) {
+          await this.requireContract(tx, contractId);
+          // A contract nobody has adjusted or finalized has no invoice row: it is still running.
+          change.allowed(invoiceState('running'));
+          // Of the changes run here only an adjustment's is open to a running invoice, and a contract
+          // with no row has no adjustment to change.
+          throw adjustmentNotFound();
+        }
+        change.allowed(invoiceState(invoice.status));
+
+        const plan = await change.plan(tx, invoice);
+        const version = invoice.version + 1;
+        const claimed = await tx.invoices.updateMany({
+          where: {
+            id: invoice.id,
+            status: invoice.status,
+            version: invoice.version,
+          },
+          data: {
+            version,
+            ...(plan.snapshot && {
+              snapshot: plan.snapshot as unknown as Prisma.InputJsonValue,
+            }),
+          },
+        });
+        if (claimed.count !== 1) {
+          // The creator acknowledged after the read above: the amount they accepted stays (AC 12).
+          throw codeError(
+            'INVOICE_ALREADY_ACKNOWLEDGED',
+            'Invoice sudah di-acknowledge',
+          );
+        }
+
+        await plan.write?.(tx);
+
+        const creator = invoice.contracts.creators;
+        await this.audit.recordBy(tx, actorUserId, {
+          ...plan.audit,
+          target: { id: invoice.id, label: `Invoice ${joinName(creator)}` },
+          creatorId: creator.id,
+        });
+
+        return { ...plan.result, version };
+      },
+      { isolationLevel: 'ReadCommitted' },
+    );
+  }
+
   private async requireContract(
     tx: Prisma.TransactionClient,
     contractId: string,
@@ -378,4 +822,12 @@ export class InvoiceCommandService implements InvoiceCommands {
       message: 'Kontrak tidak ditemukan',
     });
   }
+}
+
+/**
+ * When a change to an invoice happened: read inside the transaction once the contract lock is
+ * held, so of two changes queued on it the later one is dated later (PBI-32 AC 8). A test pins it.
+ */
+function landedAt(now: Date | undefined): Date {
+  return now ?? new Date();
 }

@@ -1,9 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   InvoiceAdjustmentDto,
+  InvoiceComponentDto,
   InvoiceSnapshotDto,
   InvoiceView,
 } from '../invoices/dto/invoice-list.dto.js';
+import type { InvoiceComponentKey } from '../invoices/invoice-component.js';
+import {
+  componentForCreator,
+  type CreatorComponentDto,
+} from '../invoices/line-correction.js';
 import type {
   InvoiceCommentDto,
   InvoicePaymentFields,
@@ -21,6 +27,7 @@ import {
   forCreator as rateChangeForCreator,
   type CreatorRateChangeDto,
 } from '../invoices/rate-change.js';
+import { forCreator as adjustmentChangeForCreator } from '../invoices/adjustment-change.js';
 
 // The creator's Pembayaran page (PBI-13): GET /me/invoices answers every invoice of the signed-in
 // creator with its status, the breakdown or its frozen snapshot (PBI-12), the proof link once
@@ -29,13 +36,24 @@ import {
 /** An adjustment as the creator reads it: what, why and who by name, never the admin's id. */
 export type CreatorAdjustmentDto = Omit<InvoiceAdjustmentDto, 'actorId'>;
 
-export type CreatorSnapshotDto = Omit<InvoiceSnapshotDto, 'adjustments'> & {
-  adjustments: CreatorAdjustmentDto[];
-};
+/** The four parts as the creator reads them: a corrected line without the admin's id (PBI-32). */
+export type CreatorBreakdown = Record<InvoiceComponentKey, CreatorComponentDto>;
+
+export type CreatorSnapshotDto = Omit<
+  InvoiceSnapshotDto,
+  'adjustments' | InvoiceComponentKey
+> &
+  CreatorBreakdown & {
+    adjustments: CreatorAdjustmentDto[];
+  };
 
 /** One of the creator's invoices, under the names the admin's detail uses. */
-export type CreatorInvoiceDto = Omit<InvoiceView, 'adjustments' | 'rateChanges' | 'snapshot'> &
+export type CreatorInvoiceDto = Omit<
+  InvoiceView,
+  'adjustments' | 'components' | 'rateChanges' | 'snapshot'
+> &
   InvoicePaymentFields & {
+    components: CreatorBreakdown;
     adjustments: CreatorAdjustmentDto[];
     rateChanges: CreatorRateChangeDto[];
     snapshot: CreatorSnapshotDto | null;
@@ -62,6 +80,17 @@ function forCreator({
     reason,
     ...(actorName !== undefined && { actorName }),
     createdAt,
+  };
+}
+
+function breakdownForCreator(
+  components: Record<InvoiceComponentKey, InvoiceComponentDto>,
+): CreatorBreakdown {
+  return {
+    fixedRate: componentForCreator(components.fixedRate),
+    additionalContent: componentForCreator(components.additionalContent),
+    performanceBonus: componentForCreator(components.performanceBonus),
+    penalty: componentForCreator(components.penalty),
   };
 }
 
@@ -92,10 +121,15 @@ export class MyInvoicesService {
     return {
       items: views.map((view) => ({
         ...view,
+        components: breakdownForCreator(view.components),
         adjustments: view.adjustments.map(forCreator),
         rateChanges: view.rateChanges.map(rateChangeForCreator),
+        adjustmentChanges: view.adjustmentChanges.map(
+          adjustmentChangeForCreator,
+        ),
         snapshot: view.snapshot && {
           ...view.snapshot,
+          ...breakdownForCreator(view.snapshot),
           adjustments: view.snapshot.adjustments.map(forCreator),
         },
         paymentProof: proofs.get(view.contract.id) ?? null,
