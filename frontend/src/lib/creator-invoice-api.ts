@@ -50,7 +50,7 @@ export interface RawCreatorInvoice extends RawInvoiceDetail {
   paymentProof: RawPaymentProof | null;
   /** Oldest first. */
   comments: RawInvoiceComment[];
-  /** Sent by 32.2 (assumed until merged); read only through isInvoiceVersion. */
+  /** Sent by 32.2; read only through isInvoiceVersion. */
   version?: unknown;
 }
 

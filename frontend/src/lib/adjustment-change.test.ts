@@ -19,8 +19,8 @@ const DELETED = {
   createdAt: "2026-11-26T03:00:00.000Z",
 };
 
-// PBI-32 (32.4): every edit and delete of an adjustment, as 32.2's answers are assumed to list
-// them until 32.2 is merged (AC 8).
+// PBI-32 (32.4): every edit and delete of an adjustment, as 32.2's answers list them in
+// adjustmentChanges (AC 8).
 describe("readAdjustmentChanges", () => {
   it("reads each edit and delete the API lists", () => {
     expect(readAdjustmentChanges([EDITED, DELETED])).toEqual([EDITED, DELETED]);
