@@ -202,7 +202,16 @@ describe('InvoicesController', () => {
 
   it('rejects an unsupported sort key or direction', async () => {
     await expect(
-      controller.list(1, 10, undefined, undefined, undefined, undefined, undefined, 'bonus'),
+      controller.list(
+        1,
+        10,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'bonus',
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
 
     await expect(
@@ -538,7 +547,13 @@ describe('InvoicesController', () => {
       for (const attempt of [
         controller.correctPenaltyLine(contractId, contentId, body, request),
         controller.revertPenaltyLine(contractId, contentId, request),
-        controller.correctBonusLine(contractId, contentId, 'tiktok', body, request),
+        controller.correctBonusLine(
+          contractId,
+          contentId,
+          'tiktok',
+          body,
+          request,
+        ),
         controller.revertBonusLine(contractId, contentId, 'tiktok', request),
       ]) {
         await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
@@ -637,7 +652,10 @@ describe('InvoicesController', () => {
     it.each([
       ['a zero amount', { amount: 0, reason: 'x' }],
       ['an empty reason', { amount: 5, reason: '   ' }],
-      ['a field the server sets', { amount: 5, reason: 'x', actor_user_id: 'someone' }],
+      [
+        'a field the server sets',
+        { amount: 5, reason: 'x', actor_user_id: 'someone' },
+      ],
     ])('refuses %s with 422 before the commands run', async (_case, body) => {
       await expect(
         controller.updateAdjustment(contractId, adjustmentId, body, admin),
@@ -646,10 +664,17 @@ describe('InvoicesController', () => {
     });
 
     it('answers 401 to a principal that is not an admin', async () => {
-      const creator = { principal: { userId: 'creator-1', role: 'creator' } } as never;
+      const creator = {
+        principal: { userId: 'creator-1', role: 'creator' },
+      } as never;
 
       for (const attempt of [
-        controller.updateAdjustment(contractId, adjustmentId, { amount: 5, reason: 'x' }, creator),
+        controller.updateAdjustment(
+          contractId,
+          adjustmentId,
+          { amount: 5, reason: 'x' },
+          creator,
+        ),
         controller.deleteAdjustment(contractId, adjustmentId, creator),
       ]) {
         await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);

@@ -377,32 +377,42 @@ describe('InvoiceCommandService', () => {
     // PBI-11 (11.2, AC 1): a finalized invoice emails the creator to check it, once it is saved.
     it('tells the creator the invoice waits for their check, once it is saved', async () => {
       const notifier = {
-        invoiceFinalized: vi.fn<CreatorNotifier['invoiceFinalized']>().mockResolvedValue(),
+        invoiceFinalized: vi
+          .fn<CreatorNotifier['invoiceFinalized']>()
+          .mockResolvedValue(),
       };
       notifier.invoiceFinalized.mockImplementation(async () => {
         expect(prisma.invoices.updateMany).toHaveBeenCalled();
       });
 
       await new InvoiceCommandService(
-        prisma as unknown as ConstructorParameters<typeof InvoiceCommandService>[0],
+        prisma as unknown as ConstructorParameters<
+          typeof InvoiceCommandService
+        >[0],
         formulas,
         lastSync,
         undefined,
         notifier,
       ).finalize('contract-1', 'admin-9', TODAY);
 
-      expect(notifier.invoiceFinalized).toHaveBeenCalledExactlyOnceWith({ contractId: 'contract-1' });
+      expect(notifier.invoiceFinalized).toHaveBeenCalledExactlyOnceWith({
+        contractId: 'contract-1',
+      });
     });
 
     it('tells nobody when another Admin finalized it first', async () => {
       const notifier = {
-        invoiceFinalized: vi.fn<CreatorNotifier['invoiceFinalized']>().mockResolvedValue(),
+        invoiceFinalized: vi
+          .fn<CreatorNotifier['invoiceFinalized']>()
+          .mockResolvedValue(),
       };
       prisma.invoices.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
         new InvoiceCommandService(
-          prisma as unknown as ConstructorParameters<typeof InvoiceCommandService>[0],
+          prisma as unknown as ConstructorParameters<
+            typeof InvoiceCommandService
+          >[0],
           formulas,
           lastSync,
           undefined,
@@ -481,7 +491,11 @@ describe('InvoiceCommandService', () => {
         },
       ]);
 
-      const { snapshot } = await service.finalize('contract-1', 'admin-9', TODAY);
+      const { snapshot } = await service.finalize(
+        'contract-1',
+        'admin-9',
+        TODAY,
+      );
 
       expect(snapshot).toMatchObject({
         total: 1_060_000,
@@ -494,7 +508,11 @@ describe('InvoiceCommandService', () => {
         adjustmentRow('large-cut', '-2000000'),
       ]);
 
-      const { snapshot } = await service.finalize('contract-1', 'admin-9', TODAY);
+      const { snapshot } = await service.finalize(
+        'contract-1',
+        'admin-9',
+        TODAY,
+      );
 
       expect(snapshot).toMatchObject({
         total: 0,
@@ -929,7 +947,10 @@ describe('InvoiceCommandService', () => {
         expect(refused).toMatchObject({
           response: { bonusDataGaps: { available: true, waiting } },
         });
-        expect(frozen.bonusDataGaps).toMatchObject({ available: true, waiting });
+        expect(frozen.bonusDataGaps).toMatchObject({
+          available: true,
+          waiting,
+        });
         expect(frozen.snapshot).not.toHaveProperty('bonusDataGaps');
         expect(frozen.snapshot.performanceBonus.lines).toEqual([
           expect.objectContaining({
@@ -1022,7 +1043,9 @@ describe('InvoiceCommandService', () => {
         });
         expect(
           prisma.audit_logs.create.mock.invocationCallOrder[0],
-        ).toBeGreaterThan(prisma.invoices.updateMany.mock.invocationCallOrder[0]);
+        ).toBeGreaterThan(
+          prisma.invoices.updateMany.mock.invocationCallOrder[0],
+        );
       });
 
       it('records nothing when another request finalized it first', async () => {
@@ -1048,7 +1071,10 @@ describe('InvoiceCommandService', () => {
   // in place on its snapshot, under the contract lock (OWASP A08), with its Log Aktivitas entry.
   describe('correcting a frozen line', () => {
     const NOW = new Date('2026-11-21T04:30:00.000Z');
-    const PENALTY = { component: 'penalty', contentId: 'content-late' } as const;
+    const PENALTY = {
+      component: 'penalty',
+      contentId: 'content-late',
+    } as const;
     const BONUS = {
       component: 'performanceBonus',
       contentId: 'content-viral',
@@ -1069,7 +1095,12 @@ describe('InvoiceCommandService', () => {
               contentId: 'content-viral',
               contentName: 'Unboxing',
               amount: 50_000,
-              basis: { platform: 'tiktok', metric: 'views', value: 9_000, tier: 1 },
+              basis: {
+                platform: 'tiktok',
+                metric: 'views',
+                value: 9_000,
+                tier: 1,
+              },
             },
           ],
         },
@@ -1081,7 +1112,12 @@ describe('InvoiceCommandService', () => {
               contentId: 'content-late',
               contentName: 'Review Serum',
               amount: 30_000,
-              basis: { daysLate: 3, chargedDays: 3, perDay: 10_000, handedIn: 'yes' },
+              basis: {
+                daysLate: 3,
+                chargedDays: 3,
+                perDay: 10_000,
+                handedIn: 'yes',
+              },
             },
           ],
         },
@@ -1138,7 +1174,11 @@ describe('InvoiceCommandService', () => {
       // Still Final: only the snapshot moves, and only while nobody has acknowledged it.
       const [{ where, data }] = prisma.invoices.updateMany.mock.calls[0];
       // The version moves with it, so a creator who read the old line is told to read again.
-      expect(where).toEqual({ id: 'invoice-1', status: 'finalized', version: 4 });
+      expect(where).toEqual({
+        id: 'invoice-1',
+        status: 'finalized',
+        version: 4,
+      });
       expect(Object.keys(data).sort()).toEqual(['snapshot', 'version']);
       expect(data.version).toBe(5);
       expect(result.version).toBe(5);
@@ -1269,7 +1309,11 @@ describe('InvoiceCommandService', () => {
       prisma.invoices.findUnique.mockResolvedValue(
         invoiceRow('finalized', corrected.snapshot),
       );
-      const reverted = await service.revertLine('contract-1', PENALTY, 'admin-9');
+      const reverted = await service.revertLine(
+        'contract-1',
+        PENALTY,
+        'admin-9',
+      );
 
       for (const at of [
         corrected.line.correction?.correctedAt,
@@ -1287,22 +1331,25 @@ describe('InvoiceCommandService', () => {
       ['paid', 'INVOICE_ALREADY_ACKNOWLEDGED'],
       ['running', 'INVOICE_NOT_FINALIZED'],
       ['cancelled', 'INVOICE_CANCELLED'],
-    ])('refuses a %s invoice with %s and writes nothing', async (status, code) => {
-      prisma.invoices.findUnique.mockResolvedValue(invoiceRow(status));
+    ])(
+      'refuses a %s invoice with %s and writes nothing',
+      async (status, code) => {
+        prisma.invoices.findUnique.mockResolvedValue(invoiceRow(status));
 
-      for (const attempt of [
-        service.correctLine('contract-1', PENALTY, REMOVE, 'admin-9', NOW),
-        service.revertLine('contract-1', PENALTY, 'admin-9', NOW),
-      ]) {
-        const error = await rejection(attempt);
-        expect(error).toBeInstanceOf(ConflictException);
-        expect((error as ConflictException).getResponse()).toMatchObject({
-          code,
-        });
-      }
-      expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
-      expect(prisma.audit_logs.create).not.toHaveBeenCalled();
-    });
+        for (const attempt of [
+          service.correctLine('contract-1', PENALTY, REMOVE, 'admin-9', NOW),
+          service.revertLine('contract-1', PENALTY, 'admin-9', NOW),
+        ]) {
+          const error = await rejection(attempt);
+          expect(error).toBeInstanceOf(ConflictException);
+          expect((error as ConflictException).getResponse()).toMatchObject({
+            code,
+          });
+        }
+        expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
+        expect(prisma.audit_logs.create).not.toHaveBeenCalled();
+      },
+    );
 
     it('refuses with 409 when the creator acknowledged between the read and the write', async () => {
       prisma.invoices.updateMany.mockResolvedValue({ count: 0 });
@@ -1557,10 +1604,18 @@ describe('InvoiceCommandService', () => {
       const result = await edit();
 
       const [{ where, data }] = prisma.invoices.updateMany.mock.calls[0];
-      expect(where).toEqual({ id: 'invoice-1', status: 'finalized', version: 4 });
+      expect(where).toEqual({
+        id: 'invoice-1',
+        status: 'finalized',
+        version: 4,
+      });
       expect(data.version).toBe(5);
       expect(data.snapshot.adjustments).toEqual([
-        expect.objectContaining({ id: 'adj-1', amount: 150_000, reason: EDIT.reason }),
+        expect.objectContaining({
+          id: 'adj-1',
+          amount: 150_000,
+          reason: EDIT.reason,
+        }),
       ]);
       expect(data.snapshot.total).toBe(1_150_000);
       expect(data.snapshot.finalizedTotal).toBe(1_200_000);
@@ -1649,19 +1704,22 @@ describe('InvoiceCommandService', () => {
     it.each([
       ['edit', edit],
       ['delete', remove],
-    ])('answers 404 to %s an adjustment this invoice does not hold, writing nothing', async (_name, act) => {
-      prisma.invoice_adjustments.findFirst.mockResolvedValue(null);
+    ])(
+      'answers 404 to %s an adjustment this invoice does not hold, writing nothing',
+      async (_name, act) => {
+        prisma.invoice_adjustments.findFirst.mockResolvedValue(null);
 
-      const error = await rejection(act());
+        const error = await rejection(act());
 
-      expect(error).toBeInstanceOf(NotFoundException);
-      expect((error as NotFoundException).getResponse()).toEqual({
-        code: 'ADJUSTMENT_NOT_FOUND',
-        message: 'Penyesuaian tidak ditemukan',
-      });
-      expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
-      expect(prisma.invoice_adjustment_changes.create).not.toHaveBeenCalled();
-    });
+        expect(error).toBeInstanceOf(NotFoundException);
+        expect((error as NotFoundException).getResponse()).toEqual({
+          code: 'ADJUSTMENT_NOT_FOUND',
+          message: 'Penyesuaian tidak ditemukan',
+        });
+        expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
+        expect(prisma.invoice_adjustment_changes.create).not.toHaveBeenCalled();
+      },
+    );
 
     it('answers 404 for a contract with no invoice yet: it has no adjustment', async () => {
       prisma.invoices.findUnique.mockResolvedValue(null);
@@ -1690,19 +1748,26 @@ describe('InvoiceCommandService', () => {
       ['payment_uploaded', 'INVOICE_ALREADY_ACKNOWLEDGED'],
       ['paid', 'INVOICE_ALREADY_ACKNOWLEDGED'],
       ['cancelled', 'INVOICE_CANCELLED'],
-    ])('refuses a %s invoice with %s and writes nothing', async (status, code) => {
-      prisma.invoices.findUnique.mockResolvedValue(invoiceRow(status, frozen()));
+    ])(
+      'refuses a %s invoice with %s and writes nothing',
+      async (status, code) => {
+        prisma.invoices.findUnique.mockResolvedValue(
+          invoiceRow(status, frozen()),
+        );
 
-      for (const attempt of [edit(), remove()]) {
-        const error = await rejection(attempt);
-        expect(error).toBeInstanceOf(ConflictException);
-        expect((error as ConflictException).getResponse()).toMatchObject({ code });
-      }
-      expect(prisma.invoice_adjustments.update).not.toHaveBeenCalled();
-      expect(prisma.invoice_adjustments.delete).not.toHaveBeenCalled();
-      expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
-      expect(prisma.audit_logs.create).not.toHaveBeenCalled();
-    });
+        for (const attempt of [edit(), remove()]) {
+          const error = await rejection(attempt);
+          expect(error).toBeInstanceOf(ConflictException);
+          expect((error as ConflictException).getResponse()).toMatchObject({
+            code,
+          });
+        }
+        expect(prisma.invoice_adjustments.update).not.toHaveBeenCalled();
+        expect(prisma.invoice_adjustments.delete).not.toHaveBeenCalled();
+        expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
+        expect(prisma.audit_logs.create).not.toHaveBeenCalled();
+      },
+    );
 
     // The version is claimed first: when the creator acknowledged in between, nothing else is written.
     it('refuses with 409 when the creator acknowledged between the read and the write', async () => {

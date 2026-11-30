@@ -83,7 +83,9 @@ function stubs(
     // The transaction client is the same stub, so each test reads what ran inside it.
     $transaction: vi.fn(),
   };
-  prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => Promise<unknown>) => work(prisma));
+  prisma.$transaction.mockImplementation(
+    (work: (tx: typeof prisma) => Promise<unknown>) => work(prisma),
+  );
   const service = new InvoiceConfirmationService(
     prisma as unknown as InvoiceConfirmationClient,
     undefined,
@@ -133,7 +135,11 @@ describe('InvoiceConfirmationService', () => {
       });
       // Guarded on the status it was read in, so a move made meanwhile is not overwritten.
       expect(prisma.invoices.updateMany).toHaveBeenCalledWith({
-        where: { contract_id: CONTRACT, status: 'finalized', version: READ_VERSION },
+        where: {
+          contract_id: CONTRACT,
+          status: 'finalized',
+          version: READ_VERSION,
+        },
         data: {
           status: 'creator_acked',
           acknowledged_at: NOW,
@@ -142,7 +148,9 @@ describe('InvoiceConfirmationService', () => {
           invoice_number: 'TOF-INV-202610-007',
         },
       });
-      const counter = prisma.$queryRaw.mock.calls[0][0] as { values: unknown[] };
+      const counter = prisma.$queryRaw.mock.calls[0][0] as {
+        values: unknown[];
+      };
       expect(counter.values).toEqual(['invoice', '202610']);
     });
 
@@ -153,20 +161,28 @@ describe('InvoiceConfirmationService', () => {
       prisma.invoices.updateMany.mockResolvedValue({ count: 0 });
       prisma.invoices.findUnique.mockResolvedValue({ status: 'creator_acked' });
 
-      await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW));
+      await refusalOf(
+        service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+      );
 
       expect(prisma.$transaction).toHaveBeenCalledOnce();
       expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
         prisma.invoices.updateMany.mock.invocationCallOrder[0],
       );
-      await expect(prisma.$transaction.mock.results[0].value).rejects.toBeDefined();
+      await expect(
+        prisma.$transaction.mock.results[0].value,
+      ).rejects.toBeDefined();
     });
 
     it('is stamped with the current moment when none is given', async () => {
       const { prisma, service } = stubs('finalized');
       const before = Date.now();
 
-      const { acknowledgedAt } = await service.acknowledge(CONTRACT, CREATOR, READ_VERSION);
+      const { acknowledgedAt } = await service.acknowledge(
+        CONTRACT,
+        CREATOR,
+        READ_VERSION,
+      );
 
       const stamped = Date.parse(acknowledgedAt);
       expect(stamped).toBeGreaterThanOrEqual(before);
@@ -181,7 +197,9 @@ describe('InvoiceConfirmationService', () => {
       prisma.contracts.findUnique.mockResolvedValue(null);
 
       expect(
-        await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
+        await refusalOf(
+          service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+        ),
       ).toEqual({
         type: NotFoundException,
         body: NOT_FOUND,
@@ -198,7 +216,9 @@ describe('InvoiceConfirmationService', () => {
       );
 
       expect(
-        await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
+        await refusalOf(
+          service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+        ),
       ).toEqual({
         type: ForbiddenException,
         body: ACCESS_DENIED,
@@ -210,7 +230,9 @@ describe('InvoiceConfirmationService', () => {
       const { prisma, service } = stubs(null);
 
       expect(
-        await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
+        await refusalOf(
+          service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+        ),
       ).toEqual({
         type: ConflictException,
         body: NOT_FINALIZED,
@@ -222,7 +244,11 @@ describe('InvoiceConfirmationService', () => {
       const { prisma, service } = stubs('creator_acked');
 
       expect(
-        (await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW))).body,
+        (
+          await refusalOf(
+            service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+          )
+        ).body,
       ).toEqual(ALREADY_ACKNOWLEDGED);
       expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
     });
@@ -235,7 +261,11 @@ describe('InvoiceConfirmationService', () => {
       prisma.invoices.findUnique.mockResolvedValue({ status: 'creator_acked' });
 
       expect(
-        (await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW))).body,
+        (
+          await refusalOf(
+            service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+          )
+        ).body,
       ).toEqual(ALREADY_ACKNOWLEDGED);
       expect(prisma.invoices.findUnique).toHaveBeenCalledWith({
         where: { contract_id: CONTRACT },
@@ -249,7 +279,11 @@ describe('InvoiceConfirmationService', () => {
       prisma.invoices.findUnique.mockResolvedValue(null);
 
       expect(
-        (await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW))).body,
+        (
+          await refusalOf(
+            service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+          )
+        ).body,
       ).toEqual(NOT_FINALIZED);
     });
 
@@ -258,7 +292,9 @@ describe('InvoiceConfirmationService', () => {
       const { prisma, service } = stubs('finalized');
       prisma.$queryRaw.mockRejectedValue(new Error('connection lost'));
 
-      await expect(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)).rejects.toThrow('connection lost');
+      await expect(
+        service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+      ).rejects.toThrow('connection lost');
       expect(prisma.invoices.findUnique).not.toHaveBeenCalled();
     });
 
@@ -273,7 +309,9 @@ describe('InvoiceConfirmationService', () => {
       });
 
       expect(
-        await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
+        await refusalOf(
+          service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+        ),
       ).toEqual({
         type: ConflictException,
         body: {
@@ -292,7 +330,9 @@ describe('InvoiceConfirmationService', () => {
       );
 
       expect(
-        await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
+        await refusalOf(
+          service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+        ),
       ).toEqual({ type: ConflictException, body: INVOICE_CHANGED });
       expect(prisma.$transaction).not.toHaveBeenCalled();
       expect(prisma.invoices.updateMany).not.toHaveBeenCalled();
@@ -307,10 +347,14 @@ describe('InvoiceConfirmationService', () => {
       });
 
       expect(
-        await refusalOf(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)),
+        await refusalOf(
+          service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+        ),
       ).toEqual({ type: ConflictException, body: INVOICE_CHANGED });
       // The move and its number rolled back together.
-      await expect(prisma.$transaction.mock.results[0].value).rejects.toBeDefined();
+      await expect(
+        prisma.$transaction.mock.results[0].value,
+      ).rejects.toBeDefined();
     });
 
     // The version guards the acknowledgement only: the receipt never names one.
@@ -344,7 +388,9 @@ describe('InvoiceConfirmationService', () => {
           receipt_number: 'TOF-RCP-202610-007',
         },
       });
-      const counter = prisma.$queryRaw.mock.calls[0][0] as { values: unknown[] };
+      const counter = prisma.$queryRaw.mock.calls[0][0] as {
+        values: unknown[];
+      };
       expect(counter.values).toEqual(['receipt', '202610']);
     });
 
@@ -445,7 +491,9 @@ describe('InvoiceConfirmationService', () => {
         });
         expect(
           prisma.audit_logs.create.mock.invocationCallOrder[0],
-        ).toBeGreaterThan(prisma.invoices.updateMany.mock.invocationCallOrder[0]);
+        ).toBeGreaterThan(
+          prisma.invoices.updateMany.mock.invocationCallOrder[0],
+        );
       },
     );
 
@@ -479,7 +527,9 @@ describe('InvoiceConfirmationService', () => {
 // confirmed: it carries the receipt and the day access closes, which the screen does not.
 describe('InvoiceConfirmationService, the Paid email', () => {
   function emails() {
-    return { invoicePaid: vi.fn<CreatorNotifier['invoicePaid']>().mockResolvedValue() };
+    return {
+      invoicePaid: vi.fn<CreatorNotifier['invoicePaid']>().mockResolvedValue(),
+    };
   }
 
   it('sends the Paid email once the confirmation is saved', async () => {
@@ -502,7 +552,9 @@ describe('InvoiceConfirmationService, the Paid email', () => {
     const notifier = emails();
     const { service } = stubs('creator_acked', notifier);
 
-    await expect(service.confirmReceipt(CONTRACT, CREATOR, NOW)).rejects.toThrow();
+    await expect(
+      service.confirmReceipt(CONTRACT, CREATOR, NOW),
+    ).rejects.toThrow();
     expect(notifier.invoicePaid).not.toHaveBeenCalled();
   });
 
@@ -519,7 +571,11 @@ describe('InvoiceConfirmationService, the Paid email', () => {
 // PBI-11 (11.2, AC 5): every Admin hears the creator acknowledged, so the proof can be uploaded.
 describe('InvoiceConfirmationService, the Admin email', () => {
   function admins() {
-    return { invoiceAcknowledged: vi.fn<AdminNotifier['invoiceAcknowledged']>().mockResolvedValue() };
+    return {
+      invoiceAcknowledged: vi
+        .fn<AdminNotifier['invoiceAcknowledged']>()
+        .mockResolvedValue(),
+    };
   }
 
   it('tells the Admins once the acknowledgement is saved', async () => {
@@ -531,14 +587,18 @@ describe('InvoiceConfirmationService, the Admin email', () => {
 
     await service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW);
 
-    expect(notifier.invoiceAcknowledged).toHaveBeenCalledExactlyOnceWith({ contractId: CONTRACT });
+    expect(notifier.invoiceAcknowledged).toHaveBeenCalledExactlyOnceWith({
+      contractId: CONTRACT,
+    });
   });
 
   it('tells nobody when the acknowledgement is refused', async () => {
     const notifier = admins();
     const { service } = stubs('running', undefined, notifier);
 
-    await expect(service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW)).rejects.toThrow();
+    await expect(
+      service.acknowledge(CONTRACT, CREATOR, READ_VERSION, NOW),
+    ).rejects.toThrow();
     expect(notifier.invoiceAcknowledged).not.toHaveBeenCalled();
   });
 
