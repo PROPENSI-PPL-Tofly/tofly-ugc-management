@@ -253,6 +253,24 @@ describe('correctLine', () => {
     expect(change.snapshot.penalty.lines).toEqual([change.line]);
   });
 
+  // Saving the amount a line already stands at changes nothing the invoice pays, so it must not
+  // mark the line Diubah Admin nor move the version the creator acknowledges.
+  it('refuses the amount the line already stands at, under Nominal', () => {
+    expect(refusal(() => correctLine(snapshot(), PENALTY, { amount: 30_000, reason: 'Sama' }, BY))).toEqual({
+      message: 'Data koreksi tidak valid',
+      errors: { amount: 'Nominal sama dengan nominal sekarang' },
+    });
+  });
+
+  it('sends a corrected line back to the system amount through Kembalikan, not a correction', () => {
+    const { snapshot: corrected } = correctLine(snapshot(), PENALTY, { amount: 10_000, reason: 'Sakit' }, BY);
+
+    expect(refusal(() => correctLine(corrected, PENALTY, { amount: 30_000, reason: 'Balik' }, BY))).toEqual({
+      message: 'Data koreksi tidak valid',
+      errors: { amount: 'Nominal ini hitungan sistem. Pakai Kembalikan ke Hitungan Sistem.' },
+    });
+  });
+
   it('moves the component and the totals by the difference; a lower penalty raises the total (AC 9)', () => {
     const { snapshot: corrected } = correctLine(
       snapshot(),
