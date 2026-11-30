@@ -424,8 +424,7 @@ describe("finalizeInvoice", () => {
 });
 
 // PBI-32 (32.4): an admin fixes their own adjustment, or takes it out, until the creator
-// acknowledges. The contract is 32.2's PATCH/DELETE /invoices/:contractId/adjustments/:id,
-// assumed until 32.2 is merged.
+// acknowledges, through 32.2's PATCH/DELETE /invoices/:contractId/adjustments/:id.
 describe("updateInvoiceAdjustment and deleteInvoiceAdjustment", () => {
   const ADJUSTMENT = "22222222-2222-4222-8222-222222222222";
   const PATH = `http://localhost:3001/invoices/${CONTRACT}/adjustments/${ADJUSTMENT}`;

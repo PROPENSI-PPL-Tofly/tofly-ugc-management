@@ -146,7 +146,7 @@ export interface RawInvoiceDetail extends RawInvoiceRow {
   formula: RawRateFormula | null;
   /** Sent by 16.1; read only through readRateChanges. */
   rateChanges?: unknown;
-  /** Sent by 32.2 (assumed until merged); read only through readAdjustmentChanges. */
+  /** Sent by 32.2; read only through readAdjustmentChanges. */
   adjustmentChanges?: unknown;
 }
 

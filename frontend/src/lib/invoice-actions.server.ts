@@ -138,7 +138,7 @@ async function adjustmentPath(contractId: string, adjustmentId: string): Promise
 
 /**
  * "Ubah" on one adjustment (PBI-32, 32.4): a new amount and reason under the same rules as adding
- * one (AC 6), until the creator acknowledges. The contract is 32.2's, assumed until it is merged.
+ * one (AC 6), until the creator acknowledges: 32.2's PATCH /invoices/:contractId/adjustments/:id.
  */
 export async function updateInvoiceAdjustment(
   contractId: string,

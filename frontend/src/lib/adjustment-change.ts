@@ -1,6 +1,6 @@
 // Every edit and delete of an invoice's adjustments (PBI-32, 32.4), as the admin's and the
 // creator's answers list them and the invoice's "Aktivitas" tells them (AC 8). Pure module, shared
-// by both roles. The list is 32.2's, assumed here until 32.2 is merged.
+// by both roles. The list is 32.2's adjustmentChanges, on GET /invoices/:creatorId and /me/invoices.
 
 import type { ActivityEntry } from "./creator-invoice";
 import { formatRupiah } from "./format";
