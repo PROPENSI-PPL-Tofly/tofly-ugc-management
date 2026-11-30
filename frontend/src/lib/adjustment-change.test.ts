@@ -109,6 +109,8 @@ describe("readAdjustmentChanges with the adjustment's first words", () => {
   it("reads them as unknown when the answer has none or a broken one", () => {
     const [change] = readAdjustmentChanges([{ ...BASE, adjustmentId: 3, oldReason: 4, adjustmentCreatedAt: "nanti" }]);
 
-    expect(change).toMatchObject({ adjustmentId: null, oldReason: null, adjustmentCreatedAt: null });
+    expect(change).not.toHaveProperty("adjustmentId");
+    expect(change).not.toHaveProperty("oldReason");
+    expect(change).not.toHaveProperty("adjustmentCreatedAt");
   });
 });

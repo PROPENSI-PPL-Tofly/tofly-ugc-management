@@ -54,7 +54,8 @@ describe("readLineChanges", () => {
   });
 
   it("reads the creator's answer, which names no admin, as no one", () => {
-    const { actorName: _admin, ...unnamed } = CORRECTED;
+    const unnamed: Record<string, unknown> = { ...CORRECTED };
+    delete unnamed.actorName;
     const [change] = readLineChanges("penalty", [{ ...PENALTY_LINE, corrections: [unnamed] }]);
 
     expect(change.actorName).toBeNull();
