@@ -573,3 +573,91 @@ describe("invoiceActivity with adjustment changes", () => {
     expect(entries[2].text).toBe("Penyesuaian +Rp200.000 dihapus · Admin. Alasan: Bonus event");
   });
 });
+
+// PBI-32 (AC 8): a correction or revert of a penalty or bonus line is told in Aktivitas, by time.
+describe("invoiceActivity with line corrections", () => {
+  it("weaves each correction and revert in with the steps, by time", () => {
+    const base = aCreatorInvoice();
+    const change = (id: string, action: "corrected" | "reverted", at: string) => ({
+      id,
+      part: "penalty" as const,
+      name: "Evg_1_Kirana",
+      platform: null,
+      action,
+      oldAmount: action === "corrected" ? 150000 : 0,
+      newAmount: action === "corrected" ? 0 : 150000,
+      reason: action === "corrected" ? "Server down" : null,
+      actorName: null,
+      at,
+    });
+    const entries = invoiceActivity(
+      aCreatorInvoice({
+        reachedAt: { finalized: "2026-11-20T03:00:00Z", creator_acked: null, payment_uploaded: null, paid: null },
+        breakdown: {
+          ...base.breakdown,
+          lineChanges: [
+            change("fix", "corrected", "2026-11-21T03:00:00Z"),
+            change("back", "reverted", "2026-11-22T03:00:00Z"),
+          ],
+        },
+      }),
+    );
+
+    expect(entries.map((entry) => entry.id)).toEqual(["finalized", "fix", "back"]);
+    expect(entries[1].text).toBe("Penalti Evg_1_Kirana diubah Rp150.000 → Rp0 · Admin. Alasan: Server down");
+  });
+});
+
+// PBI-32 (AC 8): the line that says an adjustment was added keeps what it was added with, after
+// an edit rewrote it or a delete took it away.
+describe("invoiceActivity keeps an adjustment's first words", () => {
+  const ADDED = {
+    id: "adj-1",
+    amount: 150000,
+    reason: "Nominal dikoreksi",
+    createdAt: "2026-11-21T03:00:00Z",
+    actorName: "Sinta Dewi",
+  };
+  const EDIT = {
+    id: "change-1",
+    action: "updated" as const,
+    oldAmount: 200000,
+    newAmount: 150000,
+    reason: "Nominal dikoreksi",
+    actorName: null,
+    createdAt: "2026-11-22T03:00:00Z",
+    adjustmentId: "adj-1",
+    oldReason: "Bonus event",
+    adjustmentCreatedAt: "2026-11-21T03:00:00Z",
+  };
+
+  it("shows the amount and reason it was added with, not what an edit made of it", () => {
+    const [added] = invoiceActivity(aCreatorInvoice({ adjustments: [ADDED], adjustmentChanges: [EDIT] }));
+
+    expect(added).toMatchObject({ id: "adj-1", at: "2026-11-21T03:00:00Z" });
+    expect(added.text).toBe("Sinta Dewi menambah penyesuaian: Bonus event (+Rp200.000)");
+  });
+
+  it("keeps the line after the adjustment is deleted, before the line of its delete", () => {
+    const deleted = {
+      ...EDIT,
+      id: "change-2",
+      action: "deleted" as const,
+      oldAmount: 150000,
+      newAmount: null,
+      oldReason: "Nominal dikoreksi",
+      createdAt: "2026-11-23T03:00:00Z",
+    };
+    const entries = invoiceActivity(aCreatorInvoice({ adjustments: [], adjustmentChanges: [EDIT, deleted] }));
+
+    expect(entries.map((entry) => entry.id)).toEqual(["adj-1", "adjustment-change-1", "adjustment-change-2"]);
+    expect(entries[0].text).toBe("Admin menambah penyesuaian: Bonus event (+Rp200.000)");
+  });
+
+  it("keeps today's words for a change recorded before the first ones were kept", () => {
+    const legacy = { ...EDIT, oldReason: null, adjustmentCreatedAt: null };
+    const [added] = invoiceActivity(aCreatorInvoice({ adjustments: [ADDED], adjustmentChanges: [legacy] }));
+
+    expect(added.text).toBe("Sinta Dewi menambah penyesuaian: Nominal dikoreksi (+Rp150.000)");
+  });
+});

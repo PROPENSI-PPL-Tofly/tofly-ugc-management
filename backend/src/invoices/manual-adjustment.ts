@@ -30,10 +30,10 @@ export function checkManualAdjustment(body: unknown): ManualAdjustmentInput {
     !Number.isInteger(amount) ||
     amount === 0
   ) {
-    errors.amount = 'Jumlah harus angka bulat dan bukan nol';
+    errors.amount = 'Nominal harus angka bulat dan bukan nol';
   } else if (Math.abs(amount) > MAX_ADJUSTMENT) {
     // Checked before anything stores it: past 2^53 a number has already been rounded on parse.
-    errors.amount = 'Jumlah maksimal Rp10.000.000 per penyesuaian';
+    errors.amount = 'Nominal maksimal Rp10.000.000 per penyesuaian';
   }
 
   const reason = input.reason;

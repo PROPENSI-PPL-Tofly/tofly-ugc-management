@@ -129,8 +129,9 @@ export class RunningInvoiceState implements InvoiceState {
 abstract class FrozenInvoiceState implements InvoiceState {
   abstract readonly pipelineStatus: InvoiceStatus;
 
+  /** Past finalizing the creator has accepted the amount, so it is told as that (PBI-32 AC 12). */
   assertCanAdjust(): void {
-    throw this.finalized();
+    throw alreadyAcknowledged();
   }
 
   assertCanFinalize(): never {

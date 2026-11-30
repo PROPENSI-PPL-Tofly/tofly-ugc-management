@@ -145,6 +145,16 @@ export function correctLine<T extends CorrectableSnapshot>(
   by: LineChangeBy,
 ): LineChange<T> {
   const line = findLine(snapshot, key);
+  // A correction that pays the same would still mark the line and move the version the creator
+  // acknowledges; and the way back to the system amount is the revert, which closes the correction.
+  if (input.amount === line.amount) {
+    throw invalid({ amount: 'Nominal sama dengan nominal sekarang' });
+  }
+  if (line.correction && input.amount === line.correction.systemAmount) {
+    throw invalid({
+      amount: 'Nominal ini hitungan sistem. Pakai Kembalikan ke Hitungan Sistem.',
+    });
+  }
   const at = by.at.toISOString();
   const corrected: InvoiceLine = {
     ...line,

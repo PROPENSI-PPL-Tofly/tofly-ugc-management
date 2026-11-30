@@ -817,6 +817,28 @@ describe("toInvoiceBreakdown with corrected lines", () => {
     expect(corrected({ ...CORRECTION, actorId: "admin-1" }).penalty.lines[0].correction).toEqual(CORRECTION);
   });
 
+  // AC 8: the history of each line, for Aktivitas, from both parts an admin can correct.
+  it("carries every correction and revert of the penalty and bonus lines for Aktivitas", () => {
+    const entry = { action: "corrected", oldAmount: 150000, newAmount: 0, reason: "Server down", at: "2026-11-25T03:00:00Z" };
+    const { penalty, performanceBonus } = RAW_RANGGA_DETAIL.components;
+    const breakdown = toInvoiceBreakdown({
+      ...RAW_RANGGA_DETAIL,
+      components: {
+        ...RAW_RANGGA_DETAIL.components,
+        penalty: { ...penalty, lines: [{ ...penalty.lines[0], corrections: [entry] }] },
+        performanceBonus: {
+          ...performanceBonus,
+          lines: [{ ...performanceBonus.lines[0], corrections: [{ ...entry, at: "2026-11-26T03:00:00Z" }] }],
+        },
+      },
+    });
+
+    expect(breakdown.lineChanges?.map((change) => [change.part, change.at])).toEqual([
+      ["penalty", "2026-11-25T03:00:00Z"],
+      ["bonus", "2026-11-26T03:00:00Z"],
+    ]);
+  });
+
   it("reads a line at its system amount as not corrected", () => {
     expect(toInvoiceBreakdown(RAW_RANGGA_DETAIL).penalty.lines[0]).not.toHaveProperty("correction");
   });

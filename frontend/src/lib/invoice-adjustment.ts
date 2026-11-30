@@ -13,9 +13,9 @@ import type { InvoiceStatus } from "./invoice";
 /** The reason says why the amount moves; the backend takes at most this many characters. */
 export const REASON_MAX_LENGTH = 500;
 
-export const AMOUNT_EMPTY = "Jumlah wajib diisi";
-export const AMOUNT_INVALID = "Jumlah harus angka bulat dan bukan nol";
-export const AMOUNT_TOO_LARGE = "Jumlah maksimal Rp10.000.000 per penyesuaian";
+export const AMOUNT_EMPTY = "Nominal wajib diisi";
+export const AMOUNT_INVALID = "Nominal harus angka bulat dan bukan nol";
+export const AMOUNT_TOO_LARGE = "Nominal maksimal Rp10.000.000 per penyesuaian";
 export const AMOUNT_THOUSANDS = "Tulis nominal tanpa titik pemisah ribuan, mis. 200000";
 export const REASON_EMPTY = "Alasan wajib diisi";
 export const REASON_TOO_LONG = "Alasan maksimal 500 karakter";
