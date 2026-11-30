@@ -10,6 +10,9 @@ export const ADJUSTMENT_CHANGES = {
     old_amount: true,
     new_amount: true,
     reason: true,
+    old_reason: true,
+    adjustment_id: true,
+    adjustment_created_at: true,
     created_at: true,
     users: { select: { email: true, name: true } },
   },
@@ -33,6 +36,12 @@ export interface AdjustmentChangeDto {
   actorName: string | null;
   /** ISO instant. */
   createdAt: string;
+  /** Which adjustment changed, so Aktivitas keeps its "added" line after an edit or delete. */
+  adjustmentId: string;
+  /** The reason the adjustment had before; null on a change recorded before it was kept. */
+  oldReason: string | null;
+  /** When the adjustment was added (ISO instant); null on a change recorded before it was kept. */
+  adjustmentCreatedAt: string | null;
 }
 
 function actionOf(value: string): AdjustmentChangeDto['action'] {
@@ -51,6 +60,9 @@ export function adjustmentChangeDto(
     reason: row.reason,
     actorName: adminName(row.users),
     createdAt: row.created_at.toISOString(),
+    adjustmentId: row.adjustment_id,
+    oldReason: row.old_reason,
+    adjustmentCreatedAt: row.adjustment_created_at?.toISOString() ?? null,
   };
 }
 
@@ -62,6 +74,9 @@ export function forCreator({
   newAmount,
   reason,
   createdAt,
+  adjustmentId,
+  oldReason,
+  adjustmentCreatedAt,
 }: AdjustmentChangeDto): AdjustmentChangeDto {
   return {
     id,
@@ -71,5 +86,8 @@ export function forCreator({
     reason,
     actorName: null,
     createdAt,
+    adjustmentId,
+    oldReason,
+    adjustmentCreatedAt,
   };
 }

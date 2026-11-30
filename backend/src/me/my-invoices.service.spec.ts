@@ -180,6 +180,9 @@ describe('MyInvoicesService', () => {
       newAmount: 150_000,
       reason: 'Salah input',
       createdAt: '2026-11-30T03:00:00.000Z',
+      adjustmentId: 'adj-1',
+      oldReason: 'Bonus event',
+      adjustmentCreatedAt: '2026-11-01T02:00:00.000Z',
     };
     const { service } = stubs([
       view('current', {
