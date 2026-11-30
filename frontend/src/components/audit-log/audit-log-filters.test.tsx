@@ -149,8 +149,8 @@ describe("AuditLogFilters", () => {
 
     openPill("Aksi");
 
-    // "Semua" and the 19 actions.
-    expect(offered()).toHaveLength(20);
+    // "Semua" and the 21 actions.
+    expect(offered()).toHaveLength(22);
   });
 
   // One navigation, so no address with a hidden action on it is ever opened.

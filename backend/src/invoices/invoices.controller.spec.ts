@@ -36,6 +36,8 @@ describe('InvoicesController', () => {
     finalize: vi.fn(),
     correctLine: vi.fn(),
     revertLine: vi.fn(),
+    updateAdjustment: vi.fn(),
+    deleteAdjustment: vi.fn(),
   };
 
   const response = {
@@ -200,7 +202,16 @@ describe('InvoicesController', () => {
 
   it('rejects an unsupported sort key or direction', async () => {
     await expect(
-      controller.list(1, 10, undefined, undefined, undefined, undefined, undefined, 'bonus'),
+      controller.list(
+        1,
+        10,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'bonus',
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
 
     await expect(
@@ -536,7 +547,13 @@ describe('InvoicesController', () => {
       for (const attempt of [
         controller.correctPenaltyLine(contractId, contentId, body, request),
         controller.revertPenaltyLine(contractId, contentId, request),
-        controller.correctBonusLine(contractId, contentId, 'tiktok', body, request),
+        controller.correctBonusLine(
+          contractId,
+          contentId,
+          'tiktok',
+          body,
+          request,
+        ),
         controller.revertBonusLine(contractId, contentId, 'tiktok', request),
       ]) {
         await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
@@ -544,6 +561,126 @@ describe('InvoicesController', () => {
 
       expect(commands.correctLine).not.toHaveBeenCalled();
       expect(commands.revertLine).not.toHaveBeenCalled();
+    });
+  });
+
+  // PBI-32 (32.2): PATCH edits an adjustment, DELETE removes it, both within the named contract.
+  describe('adjustment edits', () => {
+    const contractId = '11111111-1111-4111-8111-111111111111';
+    const adjustmentId = '33333333-3333-4333-8333-333333333333';
+    const admin = {
+      principal: { userId: 'admin-1', role: 'admin' as const },
+    };
+    const changed = {
+      invoiceStatus: 'finalized',
+      version: 5,
+      adjustment: null,
+      snapshot: {},
+    };
+
+    type AdjustmentRoute = 'updateAdjustment' | 'deleteAdjustment';
+
+    beforeEach(() => {
+      commands.updateAdjustment.mockResolvedValue(changed);
+      commands.deleteAdjustment.mockResolvedValue(changed);
+    });
+
+    it('serves PATCH and DELETE on one adjustment of a contract', () => {
+      for (const [method, verb] of [
+        ['updateAdjustment', RequestMethod.PATCH],
+        ['deleteAdjustment', RequestMethod.DELETE],
+      ] as const) {
+        const handler = InvoicesController.prototype[method];
+        expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(
+          ':contractId/adjustments/:adjustmentId',
+        );
+        expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(verb);
+      }
+    });
+
+    // OWASP Top 10:2025 A05 (Injection): an id that is not a UUID never reaches a query.
+    it.each(['updateAdjustment', 'deleteAdjustment'] as const)(
+      'turns a malformed contract or adjustment id on %s into a 400 before the commands run',
+      (method: AdjustmentRoute) => {
+        const args = Reflect.getMetadata(
+          ROUTE_ARGS_METADATA,
+          InvoicesController,
+          method,
+        ) as Record<string, { data?: string; pipes: unknown[] }>;
+        const pipes = Object.fromEntries(
+          Object.values(args)
+            .filter((arg) => typeof arg.data === 'string')
+            .map((arg) => [arg.data, arg.pipes]),
+        );
+        expect(pipes.contractId).toEqual([expect.any(ParseUUIDPipe)]);
+        expect(pipes.adjustmentId).toEqual([expect.any(ParseUUIDPipe)]);
+      },
+    );
+
+    // OWASP Top 10:2025 A01 (Broken Access Control): who edited it comes from the session.
+    it('edits the adjustment as the signed-in admin with the checked body', async () => {
+      await expect(
+        controller.updateAdjustment(
+          contractId,
+          adjustmentId,
+          { amount: -25_000, reason: '  Salah input ' },
+          admin,
+        ),
+      ).resolves.toBe(changed);
+
+      expect(commands.updateAdjustment).toHaveBeenCalledExactlyOnceWith(
+        contractId,
+        adjustmentId,
+        { amount: -25_000, reason: 'Salah input' },
+        'admin-1',
+      );
+    });
+
+    it('deletes the adjustment as the signed-in admin', async () => {
+      await expect(
+        controller.deleteAdjustment(contractId, adjustmentId, admin),
+      ).resolves.toBe(changed);
+
+      expect(commands.deleteAdjustment).toHaveBeenCalledExactlyOnceWith(
+        contractId,
+        adjustmentId,
+        'admin-1',
+      );
+    });
+
+    // OWASP Top 10:2025 A08 (Software and Data Integrity Failures): same rules as adding one.
+    it.each([
+      ['a zero amount', { amount: 0, reason: 'x' }],
+      ['an empty reason', { amount: 5, reason: '   ' }],
+      [
+        'a field the server sets',
+        { amount: 5, reason: 'x', actor_user_id: 'someone' },
+      ],
+    ])('refuses %s with 422 before the commands run', async (_case, body) => {
+      await expect(
+        controller.updateAdjustment(contractId, adjustmentId, body, admin),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(commands.updateAdjustment).not.toHaveBeenCalled();
+    });
+
+    it('answers 401 to a principal that is not an admin', async () => {
+      const creator = {
+        principal: { userId: 'creator-1', role: 'creator' },
+      } as never;
+
+      for (const attempt of [
+        controller.updateAdjustment(
+          contractId,
+          adjustmentId,
+          { amount: 5, reason: 'x' },
+          creator,
+        ),
+        controller.deleteAdjustment(contractId, adjustmentId, creator),
+      ]) {
+        await expect(attempt).rejects.toBeInstanceOf(UnauthorizedException);
+      }
+      expect(commands.updateAdjustment).not.toHaveBeenCalled();
+      expect(commands.deleteAdjustment).not.toHaveBeenCalled();
     });
   });
 });

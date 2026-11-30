@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Inject,
@@ -16,6 +17,7 @@ import type {
   AcknowledgedInvoiceDto,
   PaidInvoiceDto,
 } from '../invoices/dto/invoice-confirmation.dto.js';
+import { checkAcknowledgeRequest } from '../invoices/acknowledge-request.js';
 import { InvoiceConfirmationService } from '../invoices/invoice-confirmation.service.js';
 import {
   InvoicePdfService,
@@ -55,12 +57,18 @@ export class MyInvoicesController {
     return this.invoices.list(creatorId, new Date());
   }
 
+  /**
+   * PBI-32 (AC 11): the body names the version of the invoice the creator read, so an amount the
+   * Admin changed after that is refused instead of accepted unseen.
+   */
   @Post(':contractId/acknowledge')
   async acknowledge(
     @CurrentCreator() creatorId: string,
     @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @Body() body: unknown,
   ): Promise<AcknowledgedInvoiceDto> {
-    return this.confirmations.acknowledge(contractId, creatorId);
+    const { version } = checkAcknowledgeRequest(body);
+    return this.confirmations.acknowledge(contractId, creatorId, version);
   }
 
   /** "Unduh Invoice" (PBI-31): the creator's own invoice only (AC 6), once they acknowledged it. */
@@ -89,7 +97,11 @@ export class MyInvoicesController {
     creatorId: string,
     document: PdfDocument,
   ): Promise<void> {
-    const file = await this.pdfs.forContract(contractId, { creatorId }, document);
+    const file = await this.pdfs.forContract(
+      contractId,
+      { creatorId },
+      document,
+    );
     sendDownload(res, { ...file, contentType: 'application/pdf' });
   }
 

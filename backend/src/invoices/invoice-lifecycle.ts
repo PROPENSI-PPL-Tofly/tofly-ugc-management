@@ -35,6 +35,8 @@ export interface InvoiceState {
   assertCanChangeRate(): void;
   /** An admin corrects, removes or reverts one penalty or bonus line (PBI-32 AC 1, 12). */
   assertCanCorrectLines(): void;
+  /** An admin edits or deletes an adjustment (PBI-32 AC 6, 12). */
+  assertCanChangeAdjustments(): void;
 }
 
 /** Why a proof is refused: the invoice is not waiting for one. */
@@ -115,6 +117,8 @@ export class RunningInvoiceState implements InvoiceState {
   assertCanCorrectLines(): never {
     throw notFinalized();
   }
+
+  assertCanChangeAdjustments(): void {}
 }
 
 /**
@@ -176,6 +180,11 @@ abstract class FrozenInvoiceState implements InvoiceState {
     throw alreadyAcknowledged();
   }
 
+  /** The creator accepted the amount these adjustments make up. */
+  assertCanChangeAdjustments(): void {
+    throw alreadyAcknowledged();
+  }
+
   private finalized(): ConflictException {
     return new ConflictException({
       code: 'INVOICE_FINALIZED',
@@ -195,6 +204,9 @@ export class FinalizedInvoiceState extends FrozenInvoiceState {
 
   /** The frozen lines are corrected in place, still Final, until the creator acknowledges (PBI-32 AC 5). */
   override assertCanCorrectLines(): void {}
+
+  /** An adjustment can still be fixed until the creator acknowledges (PBI-32 AC 6). */
+  override assertCanChangeAdjustments(): void {}
 }
 
 /** The creator accepted the amount; the admin's payment proof is what comes next. */
@@ -268,6 +280,10 @@ export class CancelledInvoiceState implements InvoiceState {
   }
 
   assertCanCorrectLines(): never {
+    throw cancelled();
+  }
+
+  assertCanChangeAdjustments(): never {
     throw cancelled();
   }
 }

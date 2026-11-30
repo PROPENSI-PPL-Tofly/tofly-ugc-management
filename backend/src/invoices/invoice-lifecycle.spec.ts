@@ -78,12 +78,12 @@ describe('changing the fixed rate', () => {
     'paid',
     'cancelled',
   ] as const)('is refused on a %s invoice', (status) => {
-    expect(
-      refusalOf(() => invoiceState(status).assertCanChangeRate()),
-    ).toEqual({
-      code: 'FIXED_RATE_LOCKED',
-      message: 'Fixed rate hanya bisa diubah selama invoice masih berjalan',
-    });
+    expect(refusalOf(() => invoiceState(status).assertCanChangeRate())).toEqual(
+      {
+        code: 'FIXED_RATE_LOCKED',
+        message: 'Fixed rate hanya bisa diubah selama invoice masih berjalan',
+      },
+    );
   });
 });
 
@@ -132,9 +132,9 @@ describe.each([
   'paid',
 ] as const)('a %s invoice', (status) => {
   it('refuses a second finalize', () => {
-    expect(
-      refusalOf(() => invoiceState(status).assertCanFinalize()),
-    ).toEqual(FINALIZED);
+    expect(refusalOf(() => invoiceState(status).assertCanFinalize())).toEqual(
+      FINALIZED,
+    );
   });
 
   it('is reported under its own pipeline name', () => {
@@ -257,7 +257,9 @@ describe('CancelledInvoiceState', () => {
     'assertCanChangeSchedule',
     'assertCanCancel',
   ] as const)('refuses %s', (move) => {
-    expect(refusalOf(() => invoiceState('cancelled')[move]())).toEqual(CANCELLED);
+    expect(refusalOf(() => invoiceState('cancelled')[move]())).toEqual(
+      CANCELLED,
+    );
   });
 });
 
@@ -309,6 +311,43 @@ describe('correcting a line of the frozen breakdown', () => {
   it('is refused on a cancelled invoice', () => {
     expect(
       refusalOf(() => invoiceState('cancelled').assertCanCorrectLines()),
-    ).toEqual({ code: 'INVOICE_CANCELLED', message: 'Invoice sudah dibatalkan' });
+    ).toEqual({
+      code: 'INVOICE_CANCELLED',
+      message: 'Invoice sudah dibatalkan',
+    });
+  });
+});
+
+// PBI-32 (32.2, AC 6, 12): an adjustment is edited or deleted while the invoice runs or is Final;
+// once the creator accepted the amount, nothing they accepted moves.
+describe('editing or deleting an adjustment', () => {
+  it.each(['running', 'finalized'] as const)(
+    'is allowed on a %s invoice',
+    (status) => {
+      expect(() =>
+        invoiceState(status).assertCanChangeAdjustments(),
+      ).not.toThrow();
+    },
+  );
+
+  it.each(['creator_acked', 'payment_uploaded', 'paid'] as const)(
+    'is refused on a %s invoice: the creator already accepted the amount',
+    (status) => {
+      expect(
+        refusalOf(() => invoiceState(status).assertCanChangeAdjustments()),
+      ).toEqual({
+        code: 'INVOICE_ALREADY_ACKNOWLEDGED',
+        message: 'Invoice sudah di-acknowledge',
+      });
+    },
+  );
+
+  it('is refused on a cancelled invoice', () => {
+    expect(
+      refusalOf(() => invoiceState('cancelled').assertCanChangeAdjustments()),
+    ).toEqual({
+      code: 'INVOICE_CANCELLED',
+      message: 'Invoice sudah dibatalkan',
+    });
   });
 });

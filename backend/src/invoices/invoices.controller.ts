@@ -9,6 +9,7 @@ import {
   Param,
   ParseIntPipe,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -113,6 +114,38 @@ export class InvoicesController {
       contractId,
       checkManualAdjustment(body),
       request.principal.userId,
+    );
+  }
+
+  // PBI-32 (32.2): an adjustment is edited or deleted with the same rules as adding one (AC 6),
+  // looked up within the contract the path names (OWASP A01).
+
+  @Patch(':contractId/adjustments/:adjustmentId')
+  async updateAdjustment(
+    @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @Param('adjustmentId', new ParseUUIDPipe()) adjustmentId: string,
+    @Body() body: unknown,
+    @Req() request: Pick<AdminRequest, 'principal'>,
+  ) {
+    const actor = adminId(request);
+    return this.commands.updateAdjustment(
+      contractId,
+      adjustmentId,
+      checkManualAdjustment(body),
+      actor,
+    );
+  }
+
+  @Delete(':contractId/adjustments/:adjustmentId')
+  async deleteAdjustment(
+    @Param('contractId', new ParseUUIDPipe()) contractId: string,
+    @Param('adjustmentId', new ParseUUIDPipe()) adjustmentId: string,
+    @Req() request: Pick<AdminRequest, 'principal'>,
+  ) {
+    return this.commands.deleteAdjustment(
+      contractId,
+      adjustmentId,
+      adminId(request),
     );
   }
 

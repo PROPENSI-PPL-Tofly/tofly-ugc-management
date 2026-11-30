@@ -11,6 +11,7 @@ import { AppModule } from '../src/app.module.js';
 import { jakartaDay, jakartaMidnight } from '../src/creators/evergreen.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { RateFormulaService } from '../src/rate-formula/rate-formula.service.js';
+import { readVersion } from './creator-invoices.js';
 import { as, signIn, signInAsAdmin } from './sessions.js';
 
 // PBI-31 (31.2): the invoice PDF once the creator acknowledged it, the receipt once it is paid,
@@ -174,7 +175,10 @@ describe('Invoice and receipt PDFs (e2e)', () => {
       .expect(409);
     expect(early.body.code).toBe('INVOICE_PDF_UNAVAILABLE');
 
-    await owner.post(`/me/invoices/${contractId}/acknowledge`).expect(201);
+    await owner
+      .post(`/me/invoices/${contractId}/acknowledge`)
+      .send({ version: await readVersion(owner, contractId) })
+      .expect(201);
 
     const invoice = await binary(
       admin.get(`/invoices/${contractId}/invoice-pdf`),
