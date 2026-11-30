@@ -53,6 +53,19 @@ describe("StatusTabs", () => {
     ]);
   });
 
+  // A screen reader reads the name and its count apart ("Semua, 9"), not run together as "Semua9".
+  it("names each tab with its count apart", () => {
+    renderTabs();
+
+    expect(tabs().map((node) => node.getAttribute("aria-label"))).toEqual([
+      "Semua, 9",
+      "Perlu Dikerjakan, 4",
+      "Menunggu Admin, 2",
+      "Selesai, 3",
+    ]);
+    expect(screen.getByRole("tab", { name: "Perlu Dikerjakan, 4" })).toBeInTheDocument();
+  });
+
   it("marks the tab it is on as selected and points every tab at the list it controls", () => {
     renderTabs("wait");
 

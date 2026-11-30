@@ -64,7 +64,7 @@ describe('MyProposalsController', () => {
       const res = await server()
         .post('/me/contents/proposals')
         .set(DEV_CREATOR_HEADER, CREATOR)
-        .send({ ...BODY, creatorId: 'someone-else', contractId: 'another', status: 'scheduled' })
+        .send(BODY)
         .expect(201);
 
       expect(res.body).toEqual({ id: CONTENT, status: 'pending' });
@@ -74,6 +74,17 @@ describe('MyProposalsController', () => {
         deadline: '2026-12-20',
         notes: 'Pakai produk di rumah.',
       });
+    });
+
+    it('refuses a creator, a contract or a status in the body with a 422, before the service is reached', async () => {
+      const res = await server()
+        .post('/me/contents/proposals')
+        .set(DEV_CREATOR_HEADER, CREATOR)
+        .send({ ...BODY, creatorId: 'someone-else', contractId: 'another', status: 'scheduled' })
+        .expect(422);
+
+      expect(Object.keys(res.body.errors)).toEqual(['creatorId', 'contractId', 'status']);
+      expect(proposals.create).not.toHaveBeenCalled();
     });
 
     it('answers the per-field 422 for a form that is not valid, before the service is reached', async () => {

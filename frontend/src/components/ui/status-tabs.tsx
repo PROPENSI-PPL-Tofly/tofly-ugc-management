@@ -95,6 +95,9 @@ export function StatusTabs<K extends string>({
             }}
             type="button"
             role="tab"
+            // Read as "Semua, 9": the badge sits right against the label, which a screen reader
+            // would otherwise run together as "Semua9".
+            aria-label={`${def.label}, ${count}`}
             aria-selected={selected}
             aria-controls={panelId}
             tabIndex={selected ? 0 : -1}

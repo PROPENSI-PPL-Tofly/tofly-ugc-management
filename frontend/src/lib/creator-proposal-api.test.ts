@@ -66,6 +66,17 @@ describe("submitProposal", () => {
     await expect(submitProposal(FIELDS)).resolves.toEqual({ ok: false, message: NOT_ACTIVE, errors: {} });
   });
 
+  // The cap on proposals waiting for Admin, in the app's own words, whatever the API's message.
+  it("says five proposals still wait for Admin when the API names that limit", async () => {
+    respond(409, { code: "PROPOSAL_LIMIT_REACHED", message: "internal detail" });
+
+    await expect(submitProposal(FIELDS)).resolves.toEqual({
+      ok: false,
+      message: "Masih ada 5 pengajuan yang menunggu Admin. Tunggu keputusannya atau batalkan salah satu.",
+      errors: {},
+    });
+  });
+
   it.each([400, 409, 500, 502])("asks to try again for a %i", async (status) => {
     respond(status, { message: "internal detail" });
 

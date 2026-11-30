@@ -27,8 +27,8 @@ describe("ContentPlanTabs", () => {
 
   it("marks the tab it is on as selected", () => {
     renderTabs("waiting");
-    expect(tab("Menunggu Kreator12")).toHaveAttribute("aria-selected", "true");
-    expect(tab("Semua42")).toHaveAttribute("aria-selected", "false");
+    expect(tab("Menunggu Kreator, 12")).toHaveAttribute("aria-selected", "true");
+    expect(tab("Semua, 42")).toHaveAttribute("aria-selected", "false");
   });
 
   it("turns the Perlu Approval counter red when it counts", () => {
@@ -61,7 +61,7 @@ describe("ContentPlanTabs", () => {
 
   it("hands the tab that was pressed back so the page can move to it", () => {
     const onSelect = renderTabs();
-    fireEvent.click(tab("Perlu Approval3"));
+    fireEvent.click(tab("Perlu Approval, 3"));
     expect(onSelect).toHaveBeenCalledWith("action");
   });
 });

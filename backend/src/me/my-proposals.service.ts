@@ -39,6 +39,12 @@ export interface ProposalsClient {
   $transaction<T>(work: (tx: ProposalsTransaction) => Promise<T>): Promise<T>;
 }
 
+/**
+ * How many proposals may wait for Admin's decision on one contract. Each one emails every Admin,
+ * so the queue has an end; a decision or a withdrawal frees a place (OWASP A06).
+ */
+export const MAX_PENDING_PROPOSALS = 5;
+
 /** What "Ajukan Konten" answers with once the proposal is saved. */
 export interface CreatedProposal {
   id: string;
@@ -137,6 +143,17 @@ export class MyProposalsService implements ProposalKeeper {
       const contract = await tx.contracts.findFirst(running);
       if (!contract) {
         throw noActiveContract();
+      }
+
+      // Counted under the contract lock, so two proposals sent at once cannot both take the last place.
+      const waiting = await tx.contents.count({
+        where: { contract_id: contract.id, status: 'pending' },
+      });
+      if (waiting >= MAX_PENDING_PROPOSALS) {
+        throw new ConflictException({
+          code: 'PROPOSAL_LIMIT_REACHED',
+          message: `Masih ada ${MAX_PENDING_PROPOSALS} pengajuan yang menunggu Admin. Tunggu keputusannya atau batalkan salah satu.`,
+        });
       }
 
       const problem = proposalDeadlineError(

@@ -50,6 +50,7 @@ function setup(options: { contract?: unknown; buffer?: number } = {}) {
       }),
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       findFirst: vi.fn(),
+      count: vi.fn().mockResolvedValue(0),
     },
     content_events: { create: vi.fn().mockResolvedValue({}) },
   };
@@ -110,6 +111,37 @@ describe('MyProposalsService.create', () => {
     await service.create(CREATOR, INPUT);
 
     expect(admins.proposalSubmitted).toHaveBeenCalledExactlyOnceWith({ contentId: CONTENT });
+  });
+
+  // OWASP A06:2025: every proposal emails every Admin, so a creator cannot queue them without
+  // end; five waiting for a decision is room for real ideas, and a decision or a withdrawal
+  // frees a place.
+  it('counts what still waits for Admin on the locked contract, and saves the fifth', async () => {
+    const { tx, service } = setup();
+    tx.contents.count.mockResolvedValue(4);
+
+    await service.create(CREATOR, INPUT);
+
+    expect(tx.contents.count).toHaveBeenCalledWith({ where: { contract_id: CONTRACT, status: 'pending' } });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.contents.count.mock.invocationCallOrder[0]);
+    expect(tx.contents.create).toHaveBeenCalledOnce();
+  });
+
+  it('refuses a sixth proposal while five wait for Admin, and tells nobody', async () => {
+    const { prisma, scheduling, tx } = setup();
+    tx.contents.count.mockResolvedValue(5);
+    const admins = { proposalSubmitted: vi.fn() };
+    const service = new MyProposalsService(prisma as unknown as ProposalsClient, scheduling, admins);
+
+    const { error, body } = await refusal(service.create(CREATOR, INPUT));
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(body).toEqual({
+      code: 'PROPOSAL_LIMIT_REACHED',
+      message: 'Masih ada 5 pengajuan yang menunggu Admin. Tunggu keputusannya atau batalkan salah satu.',
+    });
+    expect(tx.contents.create).not.toHaveBeenCalled();
+    expect(admins.proposalSubmitted).not.toHaveBeenCalled();
   });
 
   it('tells nobody of a proposal it refused', async () => {

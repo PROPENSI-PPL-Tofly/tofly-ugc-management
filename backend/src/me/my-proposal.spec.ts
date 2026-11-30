@@ -97,6 +97,30 @@ describe('checkNewProposal (PBI-14 AC 1)', () => {
     expect(() => checkNewProposal({ ...VALID, name: '🎬'.repeat(MAX_PROPOSAL_NAME_LENGTH) })).not.toThrow();
   });
 
+  // OWASP A08:2025: a field the form does not have is refused by name, as every invoice body
+  // is, so a client can never believe it set the owner, the contract or the status.
+  it('refuses a field the form does not have, naming it', () => {
+    expect(() =>
+      checkNewProposal({
+        name: 'Unboxing',
+        brief: 'Brief',
+        deadline: '2026-12-20',
+        creatorId: 'someone-else',
+        status: 'scheduled',
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        response: {
+          message: 'Data pengajuan tidak valid',
+          errors: {
+            creatorId: 'Field ini tidak dapat dikirim',
+            status: 'Field ini tidak dapat dikirim',
+          },
+        },
+      }),
+    );
+  });
+
   it('reports every wrong field at once', () => {
     expect(errorsOf(() => checkNewProposal({ name: '', brief: '', deadline: 'x' }))).toEqual({
       name: 'Nama konten wajib diisi',
