@@ -388,3 +388,62 @@ describe('AdminEmailChangeService as the app builds it', () => {
     expect(sender.send.mock.calls[0][0].text).toMatch(/: \d{6}\n/);
   });
 });
+
+/** n minutes from NOW. */
+function later(n: number): Date {
+  return new Date(NOW.getTime() + n * 60_000);
+}
+
+/** A stored challenge of ACTOR to change ADMIN's email to NEW_EMAIL, answered by CODE. */
+function liveChange(data: object = {}) {
+  return {
+    id: 'change-1',
+    actor_id: ACTOR,
+    target_id: ADMIN,
+    old_email: 'bimo@tofly.id',
+    new_email: NEW_EMAIL,
+    code_hash: hash(emailChangeSubject(ACTOR, ADMIN, NEW_EMAIL), CODE),
+    expires_at: later(10),
+    attempts: 0,
+    used_at: null,
+    ...data,
+  };
+}
+
+const EXPIRED = {
+  code: 'CONFIRMATION_EXPIRED',
+  message: 'Kode sudah kedaluwarsa. Kirim ulang kode.',
+};
+
+describe('AdminEmailChangeService.confirm, which challenge (OWASP A01, A07:2025)', () => {
+  it('looks the challenge up by its id, this Super Admin and this target together', async () => {
+    const { changes, service } = setup();
+
+    await refusal(service.confirm(ACTOR, ADMIN, 'change-1', CODE));
+
+    expect(changes.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'change-1', actor_id: ACTOR, target_id: ADMIN },
+      }),
+    );
+  });
+
+  it.each([
+    ['of another Super Admin or another target', null],
+    ['past its ten minutes', liveChange({ expires_at: NOW })],
+    ['already used', liveChange({ used_at: later(-1) })],
+    ['retired by a newer request', liveChange({ used_at: later(-3) })],
+    ['out of tries', liveChange({ attempts: 5 })],
+  ])('treats a challenge %s as expired', async (_, row) => {
+    const { prisma, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(row);
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', CODE),
+    );
+
+    expect(error.getStatus()).toBe(422);
+    expect(error.getResponse()).toEqual(EXPIRED);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
