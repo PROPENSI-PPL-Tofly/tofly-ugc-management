@@ -281,6 +281,14 @@ export class AdminEmailChangeService {
     // The email, its Log Aktivitas entry and the sessions started under the old one change together
     // or not at all (OWASP A09:2025).
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Claimed first: of two submissions of the right code, both past the comparison, only one
+      // can turn used_at from null, and the other finds the code taken and changes nothing.
+      const claimed = await tx.admin_email_changes.updateMany({
+        where: { id: row.id, used_at: null },
+        data: { used_at: now },
+      });
+      if (claimed.count !== 1) throw expired();
+
       const target = (await tx.users.findUnique({
         where: { id: row.target_id },
         select: ADMIN_USER_SELECT,
