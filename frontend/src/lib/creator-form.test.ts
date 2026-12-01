@@ -230,6 +230,23 @@ describe("contractDateLimits", () => {
       endMin: "2026-12-04",
     });
   });
+
+  // A start typed inside the previous period is refused on save; the end picker still counts from the first allowed day.
+  it("counts a renewal's end from its first allowed day when the typed start falls before it", () => {
+    expect(contractDateLimits({ contractStart: "2027-01-10", contractEnd: "" }, "2026-11-29", 5, "2027-01-28")).toEqual({
+      startMin: "2027-01-29",
+      startMax: undefined,
+      endMin: "2027-02-03",
+    });
+  });
+
+  it("counts a renewal's end from a typed start inside the allowed window", () => {
+    expect(contractDateLimits({ contractStart: "2027-02-10", contractEnd: "" }, "2026-11-29", 5, "2027-01-28")).toEqual({
+      startMin: "2027-01-29",
+      startMax: undefined,
+      endMin: "2027-02-15",
+    });
+  });
 });
 
 describe("earliestContractEnd", () => {
