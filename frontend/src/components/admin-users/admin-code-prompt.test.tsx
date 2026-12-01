@@ -192,3 +192,33 @@ describe("the email-code prompt after a wrong code with no count", () => {
     );
   });
 });
+
+describe("the email-code prompt in front of an email change", () => {
+  it("promises no window after the code, and shows a refusal in the backend's words", async () => {
+    const challenge = {
+      purpose: "Mengganti email login",
+      note: null,
+      request: vi.fn().mockResolvedValue({
+        kind: "sent",
+        message: "Kode dikirim ke email kamu.",
+        validMinutes: 10,
+      }),
+      verify: vi.fn().mockResolvedValue({
+        kind: "refused",
+        message: "Email admin sudah diubah. Mulai lagi.",
+      }),
+    };
+    const onConfirmed = vi.fn();
+    render(<AdminCodePrompt challenge={challenge} onConfirmed={onConfirmed} onCancel={vi.fn()} />);
+    await screen.findByLabelText("Digit 1 dari 6");
+
+    expect(screen.getByText(/Mengganti email login perlu kode dari email kamu/)).toBeInTheDocument();
+    expect(screen.queryByText(/tidak perlu kode selama/)).toBeNull();
+    await checkCode("482193");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Email admin sudah diubah. Mulai lagi.",
+    );
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+});
