@@ -26,3 +26,43 @@ export function emailChangeCodeEmail(
     ].join('\n'),
   };
 }
+
+const WIB = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'Asia/Jakarta',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** "2 Desember 2026 pukul 10.00 WIB", built from parts so no locale wording can shift it. */
+export function wibMoment(moment: Date): string {
+  const part = Object.fromEntries(
+    WIB.formatToParts(moment).map(({ type, value }) => [type, value]),
+  );
+  return `${part.day} ${part.month} ${part.year} pukul ${part.hour}.${part.minute} WIB`;
+}
+
+/**
+ * To the address an Admin signed in with until now, after the change is committed (OWASP
+ * A09:2025): who changed it and when, so an unexpected change is noticed. The old address may no
+ * longer be theirs, so it never carries the code, its hash or the new address.
+ */
+export function emailChangedNotice(
+  to: string,
+  change: { by: string; at: Date },
+): EmailMessage {
+  return {
+    to,
+    senderName: 'Tofly',
+    subject: 'Email masuk Tofly kamu sudah diganti',
+    text: [
+      `Email masuk akun Tofly kamu diganti oleh ${change.by} pada ${wibMoment(change.at)}.`,
+      'Mulai sekarang akun ini tidak lagi bisa masuk dengan alamat ini.',
+      '',
+      'Kalau kamu tidak mengenali perubahan ini, segera hubungi tim Tofly.',
+    ].join('\n'),
+  };
+}

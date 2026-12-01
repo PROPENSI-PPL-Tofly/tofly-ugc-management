@@ -26,7 +26,10 @@ import { sameToken } from '../auth/google/callback.js';
 import type { AdminRole } from '../auth/google/ports.js';
 import { unauthenticated } from '../auth/creator-request.js';
 import type { EmailSender } from '../email/email-sender.js';
-import { emailChangeCodeEmail } from './admin-email-change-emails.js';
+import {
+  emailChangeCodeEmail,
+  emailChangedNotice,
+} from './admin-email-change-emails.js';
 import {
   ADMIN_USER_SELECT,
   adminLabelOf,
@@ -338,6 +341,35 @@ export class AdminEmailChangeService {
         if (isDuplicate(error)) throw emailTaken();
         throw error;
       });
+    await this.notifyOldAddress(actorId, row, now);
     return { admin: adminUserDto(updated, actorId) };
+  }
+
+  /**
+   * Tells the address the account signed in with until now that it changed, only once the change
+   * is committed. The change is made by then, so nothing here may undo it or answer it as failed:
+   * a failed send is logged by the email layer and goes no further (OWASP A09, A10:2025).
+   */
+  private async notifyOldAddress(
+    actorId: string,
+    row: EmailChangeRow,
+    at: Date,
+  ): Promise<void> {
+    try {
+      const by =
+        row.target_id === actorId ? 'kamu sendiri' : await this.nameOf(actorId);
+      await this.sender.send(emailChangedNotice(row.old_email, { by, at }));
+    } catch {
+      // Logged by LoggingEmailSenderDecorator; the change stays made.
+    }
+  }
+
+  /** The Super Admin by name; one with no name by role, never by their own address. */
+  private async nameOf(actorId: string): Promise<string> {
+    const actor = (await this.prisma.users.findUnique({
+      where: { id: actorId },
+      select: { name: true },
+    })) as { name: string | null } | null;
+    return actor?.name ?? 'Super Admin';
   }
 }
