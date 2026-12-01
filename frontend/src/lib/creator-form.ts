@@ -119,7 +119,8 @@ export function contractDateLimits(
   return {
     startMin,
     startMax: contractEnd || undefined,
-    endMin: earliestContractEnd(contractStart || startMin, today, bufferDays),
+    // A start typed before startMin is refused on save, so the end picker counts from startMin.
+    endMin: earliestContractEnd(contractStart > startMin ? contractStart : startMin, today, bufferDays),
   };
 }
 
