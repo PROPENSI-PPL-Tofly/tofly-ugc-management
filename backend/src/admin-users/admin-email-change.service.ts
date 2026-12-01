@@ -4,6 +4,7 @@
 // covers role changes and deactivations (PBI-23).
 
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   ServiceUnavailableException,
@@ -37,6 +38,11 @@ import {
 import type { AdminUserDto } from './dto/admin-user.dto.js';
 import { emailChangeSubject } from './confirmation-subjects.js';
 import { expired, isLive, type CodeRow } from './admin-confirmation.service.js';
+import {
+  lockSuperAdmins,
+  refuseUnlessStillSuperAdmin,
+  type LockingTransaction,
+} from './admin-locks.js';
 import { refuseOverHourlyLimit } from './request-limit.js';
 
 const MINUTE_MS = 60_000;
@@ -92,7 +98,8 @@ export type EmailChangeTransaction = {
     query: TemplateStringsArray,
     ...values: unknown[]
   ): Promise<number>;
-} & AuditWriter &
+} & LockingTransaction &
+  AuditWriter &
   AuditActorReader;
 
 export interface EmailChangeClient {
@@ -130,6 +137,14 @@ export function assertEmailChangeable(
       message: 'Email Super Admin lain tidak bisa diubah.',
     });
   }
+}
+
+/** The code approved changing an address someone else has changed since. */
+function stale(): ConflictException {
+  return new ConflictException({
+    code: 'EMAIL_CHANGE_STALE',
+    message: 'Email admin sudah diubah. Mulai lagi.',
+  });
 }
 
 function unchanged(): UnprocessableEntityException {
@@ -289,10 +304,16 @@ export class AdminEmailChangeService {
       });
       if (claimed.count !== 1) throw expired();
 
+      // Everything the request checked is checked again on the rows as the locks find them: the
+      // actor or the target may have changed while the code sat in an inbox (OWASP A01:2025).
+      const supers = await lockSuperAdmins(tx, row.target_id);
+      refuseUnlessStillSuperAdmin(actorId, supers);
       const target = (await tx.users.findUnique({
         where: { id: row.target_id },
-        select: ADMIN_USER_SELECT,
-      })) as AdminUserRow;
+        select: { ...ADMIN_USER_SELECT, is_admin: true },
+      })) as (AdminUserRow & { is_admin: boolean }) | null;
+      assertEmailChangeable(actorId, target);
+      if (target.email !== row.old_email) throw stale();
       // Written before the update: the logger names the actor as the table has them when it
       // writes, and a nameless Super Admin changing their own email acted as the old address.
       await this.audit.recordBy(tx, actorId, {
