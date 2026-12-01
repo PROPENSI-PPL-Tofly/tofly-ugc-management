@@ -48,6 +48,7 @@ export interface EmailChangeRows {
   count(args: object): Promise<number>;
   create(args: object): Promise<{ id: string }>;
   findFirst(args: object): Promise<unknown>;
+  updateMany(args: object): Promise<{ count: number }>;
 }
 
 export interface EmailChangeClient {
@@ -175,6 +176,11 @@ export class AdminEmailChangeService {
           HttpStatus.TOO_MANY_REQUESTS,
         );
       }
+      // Only the newest code counts: asking again makes every older one useless.
+      await tx.admin_email_changes.updateMany({
+        where: { actor_id: actorId, used_at: null },
+        data: { used_at: now },
+      });
       return tx.admin_email_changes.create({
         data: {
           actor_id: actorId,
