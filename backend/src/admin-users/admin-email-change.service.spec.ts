@@ -58,7 +58,7 @@ const USERS: UserRow[] = [
 const hash = (subject: string, code: string) =>
   `h(${subject}|${[...code].reverse().join('')})`;
 
-function setup({ users = USERS } = {}) {
+function setup({ users = USERS, hasher = vi.fn(hash) } = {}) {
   const findUser = vi.fn(
     ({ where }: { where: { id?: string; email?: string } }) =>
       Promise.resolve(
@@ -83,6 +83,8 @@ function setup({ users = USERS } = {}) {
   const prisma = {
     users: { findUnique: findUser },
     admin_email_changes: changes,
+    // A try taken on the code: the tries it now has, or no row when none could be taken.
+    $queryRaw: vi.fn().mockResolvedValue([{ attempts: 1 }]),
     $transaction: vi.fn((work: (client: typeof tx) => Promise<unknown>) =>
       work(tx),
     ),
@@ -91,12 +93,12 @@ function setup({ users = USERS } = {}) {
   const service = new AdminEmailChangeService(
     prisma as never,
     sender,
-    hash,
+    hasher,
     new AuditLogger(),
     () => NOW,
     () => CODE,
   );
-  return { prisma, tx, changes, sender, service };
+  return { prisma, tx, changes, sender, hasher, service };
 }
 
 async function refusal(promise: Promise<unknown>): Promise<HttpException> {
@@ -445,5 +447,71 @@ describe('AdminEmailChangeService.confirm, which challenge (OWASP A01, A07:2025)
     expect(error.getStatus()).toBe(422);
     expect(error.getResponse()).toEqual(EXPIRED);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminEmailChangeService.confirm, the tries (OWASP A07:2025)', () => {
+  it('takes one try in its own statement before the code is compared', async () => {
+    const { prisma, changes, hasher, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await refusal(service.confirm(ACTOR, ADMIN, 'change-1', '000000'));
+
+    const [strings, ...values] = prisma.$queryRaw.mock.calls[0] as [
+      string[],
+      ...unknown[],
+    ];
+    const sql = strings.join('?');
+    expect(sql).toContain('set attempts = attempts + 1');
+    expect(sql).toContain('used_at is null');
+    expect(sql).toContain('returning attempts');
+    expect(values).toEqual(['change-1', NOW, 5]);
+    // Taken before comparing, and outside any transaction a refusal could roll back.
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      hasher.mock.invocationCallOrder.at(-1)!,
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses a wrong code, saying how many tries are left', async () => {
+    const { prisma, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+    prisma.$queryRaw.mockResolvedValue([{ attempts: 2 }]);
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', '000000'),
+    );
+
+    expect(error.getStatus()).toBe(422);
+    expect(error.getResponse()).toEqual({
+      code: 'CONFIRMATION_WRONG',
+      message: 'Kode salah. Sisa 3 percobaan.',
+      attemptsLeft: 3,
+    });
+  });
+
+  it('ends the challenge at the fifth wrong code', async () => {
+    const { prisma, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange({ attempts: 4 }));
+    prisma.$queryRaw.mockResolvedValue([{ attempts: 5 }]);
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', '000000'),
+    );
+
+    expect(error.getResponse()).toEqual(EXPIRED);
+  });
+
+  it('compares nothing when another submission took the last try first', async () => {
+    const { prisma, changes, hasher, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange({ attempts: 4 }));
+    prisma.$queryRaw.mockResolvedValue([]);
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', CODE),
+    );
+
+    expect(error.getResponse()).toEqual(EXPIRED);
+    expect(hasher).not.toHaveBeenCalled();
   });
 });
