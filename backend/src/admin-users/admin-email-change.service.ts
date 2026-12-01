@@ -11,8 +11,13 @@ import {
 } from '@nestjs/common';
 import { AuditLogger } from '../audit/audit-logger.js';
 import { CODE_LIFETIME_MINUTES } from '../auth/email/code-request.service.js';
+import {
+  MAX_CODE_ATTEMPTS,
+  attemptsLeft,
+} from '../auth/email/login-code-check.js';
 import { generateLoginCode } from '../auth/email/login-code-generator.js';
 import type { LoginCodeHasher } from '../auth/email/login-code-hash.js';
+import { sameToken } from '../auth/google/callback.js';
 import type { AdminRole } from '../auth/google/ports.js';
 import { unauthenticated } from '../auth/creator-request.js';
 import type { EmailSender } from '../email/email-sender.js';
@@ -71,6 +76,7 @@ export interface EmailChangeRows {
 export interface EmailChangeClient {
   users: EmailChangeUsers;
   admin_email_changes: EmailChangeRows;
+  $queryRaw<T>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
   $transaction<T>(
     work: (tx: {
       admin_email_changes: EmailChangeRows;
@@ -232,6 +238,30 @@ export class AdminEmailChangeService {
       where: { id: changeId, actor_id: actorId, target_id: targetId },
       select: CHANGE_SELECT,
     })) as EmailChangeRow | null;
-    if (row === null || !isLive(row, this.now())) throw expired();
+    const now = this.now();
+    if (row === null || !isLive(row, now)) throw expired();
+
+    // Every submission takes one of the five tries before its code is compared, in a statement of
+    // its own that holds only while the code is live. It is committed at once, so a refusal later
+    // on, which rolls the change back, cannot roll the try back with it (OWASP A07:2025).
+    const taken = await this.prisma.$queryRaw<{ attempts: number }[]>`
+      update admin_email_changes set attempts = attempts + 1
+      where id = ${row.id}::uuid and used_at is null and expires_at > ${now}
+        and attempts < ${MAX_CODE_ATTEMPTS}
+      returning attempts`;
+    if (taken.length !== 1) throw expired();
+
+    // The hash is made again from the Super Admin of this session and the target and address the
+    // row names, so the code approves only the change it was sent for (OWASP A04, A08:2025).
+    const bound = emailChangeSubject(actorId, row.target_id, row.new_email);
+    if (!sameToken(row.code_hash, this.hash(bound, code))) {
+      const left = attemptsLeft(taken[0].attempts);
+      if (left <= 0) throw expired();
+      throw new UnprocessableEntityException({
+        code: 'CONFIRMATION_WRONG',
+        message: `Kode salah. Sisa ${left} percobaan.`,
+        attemptsLeft: left,
+      });
+    }
   }
 }
