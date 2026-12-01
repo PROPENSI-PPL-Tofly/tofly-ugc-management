@@ -1,0 +1,159 @@
+import { HttpException } from '@nestjs/common';
+import { AuditLogger } from '../audit/audit-logger.js';
+import { AdminEmailChangeService } from './admin-email-change.service.js';
+
+// SCRUM-330: a Super Admin changes the login email of a regular Admin, or their own, after a code
+// emailed to their own current address and bound to that one change. Never the email of another
+// Super Admin: the code proves who asked, not that the other Super Admin agreed (OWASP A01:2025).
+
+const NOW = new Date('2026-12-02T03:00:00.000Z');
+const CODE = '482193';
+const ACTOR = '0b5e3a52-8f4c-4b8e-9a37-2f0c1d6e7a11';
+const ADMIN = '7c1d9e44-3a2b-4f6e-8d10-5b9a8c7e6f22';
+const RESTING = '2a7b8c9d-1e2f-4a3b-8c4d-5e6f7a8b9c00';
+const OTHER_SUPER = '9e8d7c6b-5a49-4382-a716-1f0e2d3c4b33';
+const CREATOR = '5f4e3d2c-1b0a-4987-b654-3210fedcba98';
+const NOBODY = '00000000-0000-4000-8000-000000000000';
+const NEW_EMAIL = 'bimo.baru@tofly.id';
+
+interface UserRow {
+  id: string;
+  name: string | null;
+  email: string;
+  is_admin: boolean;
+  admin_role: 'admin' | 'super_admin' | null;
+  is_active: boolean;
+  last_signed_in_at: Date | null;
+  created_at: Date;
+}
+
+function user(id: string, email: string, data: Partial<UserRow> = {}): UserRow {
+  return {
+    id,
+    name: null,
+    email,
+    is_admin: true,
+    admin_role: 'admin',
+    is_active: true,
+    last_signed_in_at: null,
+    created_at: new Date('2026-11-01T00:00:00.000Z'),
+    ...data,
+  };
+}
+
+const USERS: UserRow[] = [
+  user(ACTOR, 'gunta@tofly.id', { name: 'Gunta', admin_role: 'super_admin' }),
+  user(ADMIN, 'bimo@tofly.id', { name: 'Bimo' }),
+  user(RESTING, 'sari@tofly.id', { name: 'Sari', is_active: false }),
+  user(OTHER_SUPER, 'rina@tofly.id', {
+    name: 'Rina',
+    admin_role: 'super_admin',
+  }),
+  user(CREATOR, 'kreator@tofly.id', { is_admin: false, admin_role: null }),
+];
+
+// A stand-in HMAC that, like the real one, does not carry the code in the clear. The real one,
+// and what it binds, is proven in confirmation-subjects.spec.ts.
+const hash = (subject: string, code: string) =>
+  `h(${subject}|${[...code].reverse().join('')})`;
+
+function setup({ users = USERS } = {}) {
+  const findUser = vi.fn(
+    ({ where }: { where: { id?: string; email?: string } }) =>
+      Promise.resolve(
+        users.find((row) =>
+          where.id === undefined
+            ? row.email === where.email
+            : row.id === where.id,
+        ) ?? null,
+      ),
+  );
+  const changes = {
+    count: vi.fn().mockResolvedValue(0),
+    create: vi.fn().mockResolvedValue({ id: 'change-1' }),
+    findFirst: vi.fn().mockResolvedValue(null),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  };
+  const tx = {
+    users: { findUnique: findUser },
+    admin_email_changes: changes,
+    $executeRaw: vi.fn().mockResolvedValue(1),
+  };
+  const prisma = {
+    users: { findUnique: findUser },
+    admin_email_changes: changes,
+    $transaction: vi.fn((work: (client: typeof tx) => Promise<unknown>) =>
+      work(tx),
+    ),
+  };
+  const sender = { send: vi.fn().mockResolvedValue(undefined) };
+  const service = new AdminEmailChangeService(
+    prisma as never,
+    sender,
+    hash,
+    new AuditLogger(),
+    () => NOW,
+    () => CODE,
+  );
+  return { prisma, tx, changes, sender, service };
+}
+
+async function refusal(promise: Promise<unknown>): Promise<HttpException> {
+  return promise.then(
+    () => {
+      throw new Error('expected a refusal');
+    },
+    (error: HttpException) => error,
+  );
+}
+
+describe('AdminEmailChangeService.request', () => {
+  describe('who may have their email changed (OWASP A01:2025)', () => {
+    it.each([
+      ['a regular Admin', ADMIN],
+      ['a deactivated regular Admin', RESTING],
+      ['the Super Admin themselves', ACTOR],
+    ])(
+      'lets a Super Admin ask to change the email of %s',
+      async (_, target) => {
+        const { service } = setup();
+
+        // Not refused: whatever the request answers, it is no HttpException.
+        await expect(
+          service.request(ACTOR, target, NEW_EMAIL),
+        ).resolves.not.toBeInstanceOf(HttpException);
+      },
+    );
+
+    it('refuses the email of another Super Admin, whose approval the code cannot prove', async () => {
+      const { sender, service } = setup();
+
+      const error = await refusal(
+        service.request(ACTOR, OTHER_SUPER, NEW_EMAIL),
+      );
+
+      expect(error.getStatus()).toBe(403);
+      expect(error.getResponse()).toEqual({
+        code: 'EMAIL_CHANGE_FORBIDDEN',
+        message: 'Email Super Admin lain tidak bisa diubah.',
+      });
+      expect(sender.send).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a creator', CREATOR],
+      ['an id that is no user', NOBODY],
+    ])('answers no admin for %s', async (_, target) => {
+      const { sender, service } = setup();
+
+      const error = await refusal(service.request(ACTOR, target, NEW_EMAIL));
+
+      expect(error.getStatus()).toBe(404);
+      expect(error.getResponse()).toEqual({
+        code: 'ADMIN_NOT_FOUND',
+        message: 'Admin tidak ditemukan',
+      });
+      expect(sender.send).not.toHaveBeenCalled();
+    });
+  });
+});
