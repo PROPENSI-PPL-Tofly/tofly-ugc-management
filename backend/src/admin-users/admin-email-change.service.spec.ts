@@ -937,3 +937,35 @@ describe('AdminEmailChangeService.confirm, the notice to the old address (OWASP 
     expect(tx.users.update).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('AdminEmailChangeService.confirm, who is signed out (OWASP A07:2025)', () => {
+  it('answers signedOut false when the email of a regular Admin changed', async () => {
+    const { changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    const answer = await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    expect(answer.signedOut).toBe(false);
+  });
+
+  // Their own sessions, this one included, ended with the change, so the page must go to the
+  // sign-in page instead of asking for anything more with a session that is gone.
+  it('answers signedOut true when the Super Admin changed their own email', async () => {
+    const { changes, service } = setup();
+    changes.findFirst.mockResolvedValue(
+      liveChange({
+        target_id: ACTOR,
+        old_email: 'gunta@tofly.id',
+        new_email: 'gunta.baru@tofly.id',
+        code_hash: hash(
+          emailChangeSubject(ACTOR, ACTOR, 'gunta.baru@tofly.id'),
+          CODE,
+        ),
+      }),
+    );
+
+    const answer = await service.confirm(ACTOR, ACTOR, 'change-1', CODE);
+
+    expect(answer.signedOut).toBe(true);
+  });
+});
