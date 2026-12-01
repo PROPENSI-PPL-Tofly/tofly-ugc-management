@@ -12,8 +12,10 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import type { AdminRequest } from '../auth/admin.guard.js';
 import { unauthenticated } from '../auth/creator-request.js';
 import { AppSessionService } from '../auth/session/session.service.js';
@@ -132,7 +134,11 @@ export class AdminUsersController {
     return this.emailChange.request(actor, id, email);
   }
 
-  /** The right code makes the change it was sent for, and only that one. */
+  /**
+   * The right code makes the change it was sent for, and only that one. A Super Admin who changed
+   * their own email had this session ended with it, so its cookie goes too: only here, after the
+   * change committed, since a refused change throws before this line (OWASP A07:2025).
+   */
   @Post(':id/email-change/:changeId/confirm')
   @HttpCode(200)
   async confirmEmailChange(
@@ -140,10 +146,15 @@ export class AdminUsersController {
     @Param('changeId', new ParseUUIDPipe()) changeId: string,
     @Body() body: unknown,
     @Req() request: SignedIn,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<{ admin: AdminUserDto; signedOut: boolean }> {
     const actor = actorOf(request);
     const code = checkConfirmationCode(body);
-    return this.emailChange.confirm(actor, id, changeId, code);
+    const answer = await this.emailChange.confirm(actor, id, changeId, code);
+    if (answer.signedOut) {
+      await this.sessions.logout(this.sessionOf(request), response);
+    }
+    return answer;
   }
 
   @Patch(':id')
