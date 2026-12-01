@@ -9,7 +9,11 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { AuditLogger } from '../audit/audit-logger.js';
+import {
+  AuditLogger,
+  type AuditActorReader,
+  type AuditWriter,
+} from '../audit/audit-logger.js';
 import { CODE_LIFETIME_MINUTES } from '../auth/email/code-request.service.js';
 import {
   MAX_CODE_ATTEMPTS,
@@ -78,7 +82,7 @@ export interface EmailChangeRows {
 }
 
 /** What a request and an applied change do on one transaction. */
-export interface EmailChangeTransaction {
+export type EmailChangeTransaction = {
   admin_email_changes: EmailChangeRows;
   users: EmailChangeUsers & { update(args: object): Promise<AdminUserRow> };
   app_sessions: {
@@ -88,7 +92,8 @@ export interface EmailChangeTransaction {
     query: TemplateStringsArray,
     ...values: unknown[]
   ): Promise<number>;
-}
+} & AuditWriter &
+  AuditActorReader;
 
 export interface EmailChangeClient {
   users: EmailChangeUsers;
@@ -273,8 +278,21 @@ export class AdminEmailChangeService {
       });
     }
 
-    // The email and the sessions started under the old one change together or not at all.
+    // The email, its Log Aktivitas entry and the sessions started under the old one change together
+    // or not at all (OWASP A09:2025).
     const updated = await this.prisma.$transaction(async (tx) => {
+      const target = (await tx.users.findUnique({
+        where: { id: row.target_id },
+        select: ADMIN_USER_SELECT,
+      })) as AdminUserRow;
+      // Written before the update: the logger names the actor as the table has them when it
+      // writes, and a nameless Super Admin changing their own email acted as the old address.
+      await this.audit.recordBy(tx, actorId, {
+        action: 'admin_changed',
+        target: { id: target.id, label: adminLabelOf(target) },
+        oldValues: { email: target.email },
+        newValues: { email: row.new_email },
+      });
       const changed = await tx.users.update({
         where: { id: row.target_id },
         data: { email: row.new_email },
