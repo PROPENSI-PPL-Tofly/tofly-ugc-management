@@ -93,6 +93,17 @@ function setup({ users = USERS, hasher = vi.fn(hash) } = {}) {
     app_sessions: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
     audit_logs: { create: vi.fn().mockResolvedValue({}) },
     $executeRaw: vi.fn().mockResolvedValue(1),
+    // The Super Admin row lock: every active Super Admin and the target, as the table has them.
+    $queryRaw: vi.fn((_sql: unknown, id: string) =>
+      Promise.resolve(
+        table
+          .map((row) => ({
+            id: row.id,
+            active_super: row.admin_role === 'super_admin' && row.is_active,
+          }))
+          .filter((row) => row.active_super || row.id === id),
+      ),
+    ),
   };
   const prisma = {
     users: { findUnique: findUser },
@@ -702,5 +713,88 @@ describe('AdminEmailChangeService.confirm, one use (OWASP A06:2025)', () => {
     expect(tx.users.update).not.toHaveBeenCalled();
     expect(tx.audit_logs.create).not.toHaveBeenCalled();
     expect(tx.app_sessions.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminEmailChangeService.confirm, asked again under the locks (OWASP A01, A06:2025)', () => {
+  /** USERS with one account changed since the code was requested. */
+  const since = (id: string, change: Partial<UserRow>) =>
+    USERS.map((row) => (row.id === id ? { ...row, ...change } : row));
+
+  it('locks the Super Admins and the target before reading anything it decides on', async () => {
+    const { tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    const [strings, id] = tx.$queryRaw.mock.calls[0] as [string[], string];
+    expect(strings.join('?')).toContain('for update');
+    expect(id).toBe(ADMIN);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.audit_logs.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each([
+    ['demoted to Admin', { admin_role: 'admin' as const }],
+    ['deactivated', { is_active: false }],
+  ])(
+    'refuses a Super Admin %s since asking for the code',
+    async (_, change) => {
+      const { tx, changes, service } = setup({ users: since(ACTOR, change) });
+      changes.findFirst.mockResolvedValue(liveChange());
+
+      const error = await refusal(
+        service.confirm(ACTOR, ADMIN, 'change-1', CODE),
+      );
+
+      expect(error.getStatus()).toBe(403);
+      expect(error.getResponse()).toEqual({
+        code: 'FORBIDDEN',
+        message: 'Halaman ini hanya untuk Super Admin',
+      });
+      expect(tx.users.update).not.toHaveBeenCalled();
+      expect(tx.audit_logs.create).not.toHaveBeenCalled();
+      expect(tx.app_sessions.deleteMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses a target made Super Admin since the code was requested', async () => {
+    const { tx, changes, service } = setup({
+      users: since(ADMIN, { admin_role: 'super_admin' }),
+    });
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', CODE),
+    );
+
+    expect(error.getStatus()).toBe(403);
+    expect(error.getResponse()).toEqual({
+      code: 'EMAIL_CHANGE_FORBIDDEN',
+      message: 'Email Super Admin lain tidak bisa diubah.',
+    });
+    expect(tx.users.update).not.toHaveBeenCalled();
+  });
+
+  // The code approved changing this address; once someone else has moved it, the change the
+  // Super Admin read in the code email is no longer the one that would be made.
+  it('refuses when the email moved since the code was requested', async () => {
+    const { tx, changes, service } = setup({
+      users: since(ADMIN, { email: 'bimo.lain@tofly.id' }),
+    });
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', CODE),
+    );
+
+    expect(error.getStatus()).toBe(409);
+    expect(error.getResponse()).toEqual({
+      code: 'EMAIL_CHANGE_STALE',
+      message: 'Email admin sudah diubah. Mulai lagi.',
+    });
+    expect(tx.users.update).not.toHaveBeenCalled();
+    expect(tx.audit_logs.create).not.toHaveBeenCalled();
   });
 });
