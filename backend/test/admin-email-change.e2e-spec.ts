@@ -32,6 +32,9 @@ class OutboxSender implements EmailSender {
 const MARKER = 'e2e-email-change';
 const email = (name: string) => `${MARKER}-${name}@example.com`;
 const HASH = 'a'.repeat(64);
+// The browser origin every request here comes from. Pinned as FRONTEND_URL below, as the email
+// sign-in specs do: the same-origin check compares the two, and CI sets no FRONTEND_URL.
+const ORIGIN = 'http://localhost:3000';
 
 describe('Admin email change (e2e)', () => {
   let app: INestApplication;
@@ -59,6 +62,7 @@ describe('Admin email change (e2e)', () => {
   beforeAll(async () => {
     vi.stubEnv('DEV_AUTH_ENABLED', '');
     vi.stubEnv('SUPER_ADMIN_EMAIL', '');
+    vi.stubEnv('FRONTEND_URL', ORIGIN);
     vi.stubEnv(
       'LOGIN_CODE_SECRET',
       'e2e-login-code-secret-of-at-least-32-chars',
@@ -152,7 +156,6 @@ describe('Admin email change (e2e)', () => {
   });
 
   describe('over HTTP', () => {
-    const ORIGIN = 'http://localhost:3000';
     let superId: string;
     let superCookie: string;
 
