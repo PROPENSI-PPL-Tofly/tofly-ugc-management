@@ -289,3 +289,18 @@ describe("the api's edge answers", () => {
     await expect(verifyConfirmation("000000")).resolves.toEqual({ kind: "failed" });
   });
 });
+
+describe("a code request the mail server refused", () => {
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset();
+  });
+
+  it("says the code was not sent when the backend could not send it", async () => {
+    answers(503, { code: "CONFIRMATION_NOT_SENT" });
+
+    await expect(requestConfirmation()).resolves.toEqual({
+      kind: "failed",
+      message: "Kode gagal dikirim. Coba lagi.",
+    });
+  });
+});

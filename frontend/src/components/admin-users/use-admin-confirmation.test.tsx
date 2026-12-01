@@ -266,3 +266,29 @@ describe("one confirmation for the whole page", () => {
     expect(requestConfirmation).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a confirmation whose end the backend did not say clearly", () => {
+  beforeEach(() => {
+    vi.mocked(requestConfirmation).mockReset();
+    vi.mocked(verifyConfirmation).mockReset();
+  });
+
+  it("still covers the next change for the usual fifteen minutes", async () => {
+    codeIsSent("not a date");
+    const run = vi.fn();
+    render(
+      <AdminConfirmationProvider>
+        <Harness run={run} />
+      </AdminConfirmationProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah peran" }));
+    await typeCode("123456");
+    await confirm();
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Ubah peran" }));
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(requestConfirmation).toHaveBeenCalledTimes(1);
+  });
+});

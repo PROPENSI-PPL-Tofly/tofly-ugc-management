@@ -69,3 +69,23 @@ describe("Ubah Admin", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe("Ubah Admin sent when it cannot be saved", () => {
+  it("sends nothing for a form that is not valid", () => {
+    const { onSubmit } = renderModal({ user: adminUser({ name: "" }) });
+
+    fireEvent.submit(document.querySelector("form")!);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("Ubah Admin refused by the backend", () => {
+  it("shows the refusal above the form", () => {
+    renderModal({ formError: "Admin gagal disimpan. Coba lagi." });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Admin gagal disimpan. Coba lagi.",
+    );
+  });
+});

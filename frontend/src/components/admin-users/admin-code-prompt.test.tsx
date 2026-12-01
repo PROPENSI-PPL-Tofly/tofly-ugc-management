@@ -106,3 +106,82 @@ describe("the email-code prompt before a sensitive change", () => {
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith("2026-11-27T12:00:00.000Z"));
   });
 });
+
+describe("the email-code prompt when something goes wrong", () => {
+  beforeEach(() => {
+    vi.mocked(requestConfirmation).mockReset();
+    vi.mocked(verifyConfirmation).mockReset();
+  });
+
+  it.each([
+    [
+      "could not be sent",
+      { kind: "failed" as const, message: "Kode gagal dikirim. Coba lagi." },
+    ],
+    [
+      "was asked too often",
+      { kind: "limited" as const, message: "Terlalu sering meminta kode." },
+    ],
+  ])("says so and offers no boxes when the code %s", async (_, outcome) => {
+    vi.mocked(requestConfirmation).mockResolvedValue(outcome);
+    renderPrompt();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(outcome.message);
+    expect(screen.queryByLabelText("Digit 1 dari 6")).toBeNull();
+    expect(screen.getByRole("button", { name: "Konfirmasi" })).toBeDisabled();
+  });
+
+  it("checks nothing when the form is sent before a code was", async () => {
+    vi.mocked(requestConfirmation).mockResolvedValue({
+      kind: "failed",
+      message: "Kode gagal dikirim. Coba lagi.",
+    });
+    renderPrompt();
+    await screen.findByRole("alert");
+
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Konfirmasi" }).closest("form") ??
+        document.querySelector("form")!,
+    );
+
+    expect(verifyConfirmation).not.toHaveBeenCalled();
+  });
+
+  it("says the code could not be checked when the check itself failed", async () => {
+    vi.mocked(requestConfirmation).mockResolvedValue({
+      kind: "sent",
+      message: "Kode dikirim ke email kamu.",
+      validMinutes: 10,
+    });
+    vi.mocked(verifyConfirmation).mockResolvedValue({ kind: "failed" });
+    renderPrompt();
+    await screen.findByLabelText("Digit 1 dari 6");
+
+    await checkCode("123456");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Kode tidak bisa diperiksa. Coba lagi.",
+    );
+  });
+});
+
+describe("the email-code prompt after a wrong code with no count", () => {
+  it("says only that the code was wrong", async () => {
+    vi.mocked(requestConfirmation).mockReset().mockResolvedValue({
+      kind: "sent",
+      message: "Kode dikirim ke email kamu.",
+      validMinutes: 10,
+    });
+    vi.mocked(verifyConfirmation)
+      .mockReset()
+      .mockResolvedValue({ kind: "wrong" });
+    renderPrompt();
+    await screen.findByLabelText("Digit 1 dari 6");
+
+    await checkCode("000000");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^Kode salah\.$/,
+    );
+  });
+});
