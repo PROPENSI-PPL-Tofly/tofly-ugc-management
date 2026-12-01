@@ -33,6 +33,7 @@ import {
   adminNotFound,
   adminUserDto,
   emailTaken,
+  isDuplicate,
   type AdminUserRow,
 } from './admin-users.service.js';
 import type { AdminUserDto } from './dto/admin-user.dto.js';
@@ -295,41 +296,48 @@ export class AdminEmailChangeService {
 
     // The email, its Log Aktivitas entry and the sessions started under the old one change together
     // or not at all (OWASP A09:2025).
-    const updated = await this.prisma.$transaction(async (tx) => {
-      // Claimed first: of two submissions of the right code, both past the comparison, only one
-      // can turn used_at from null, and the other finds the code taken and changes nothing.
-      const claimed = await tx.admin_email_changes.updateMany({
-        where: { id: row.id, used_at: null },
-        data: { used_at: now },
-      });
-      if (claimed.count !== 1) throw expired();
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
+        // Claimed first: of two submissions of the right code, both past the comparison, only one
+        // can turn used_at from null, and the other finds the code taken and changes nothing.
+        const claimed = await tx.admin_email_changes.updateMany({
+          where: { id: row.id, used_at: null },
+          data: { used_at: now },
+        });
+        if (claimed.count !== 1) throw expired();
 
-      // Everything the request checked is checked again on the rows as the locks find them: the
-      // actor or the target may have changed while the code sat in an inbox (OWASP A01:2025).
-      const supers = await lockSuperAdmins(tx, row.target_id);
-      refuseUnlessStillSuperAdmin(actorId, supers);
-      const target = (await tx.users.findUnique({
-        where: { id: row.target_id },
-        select: { ...ADMIN_USER_SELECT, is_admin: true },
-      })) as (AdminUserRow & { is_admin: boolean }) | null;
-      assertEmailChangeable(actorId, target);
-      if (target.email !== row.old_email) throw stale();
-      // Written before the update: the logger names the actor as the table has them when it
-      // writes, and a nameless Super Admin changing their own email acted as the old address.
-      await this.audit.recordBy(tx, actorId, {
-        action: 'admin_changed',
-        target: { id: target.id, label: adminLabelOf(target) },
-        oldValues: { email: target.email },
-        newValues: { email: row.new_email },
+        // Everything the request checked is checked again on the rows as the locks find them: the
+        // actor or the target may have changed while the code sat in an inbox (OWASP A01:2025).
+        const supers = await lockSuperAdmins(tx, row.target_id);
+        refuseUnlessStillSuperAdmin(actorId, supers);
+        const target = (await tx.users.findUnique({
+          where: { id: row.target_id },
+          select: { ...ADMIN_USER_SELECT, is_admin: true },
+        })) as (AdminUserRow & { is_admin: boolean }) | null;
+        assertEmailChangeable(actorId, target);
+        if (target.email !== row.old_email) throw stale();
+        // Written before the update: the logger names the actor as the table has them when it
+        // writes, and a nameless Super Admin changing their own email acted as the old address.
+        await this.audit.recordBy(tx, actorId, {
+          action: 'admin_changed',
+          target: { id: target.id, label: adminLabelOf(target) },
+          oldValues: { email: target.email },
+          newValues: { email: row.new_email },
+        });
+        const changed = await tx.users.update({
+          where: { id: row.target_id },
+          data: { email: row.new_email },
+          select: ADMIN_USER_SELECT,
+        });
+        await tx.app_sessions.deleteMany({ where: { userId: row.target_id } });
+        return changed;
+      })
+      .catch((error: unknown) => {
+        // The address was free at request time; another account took it before the code came back.
+        // The unique index refused the update, and everything above was rolled back with it.
+        if (isDuplicate(error)) throw emailTaken();
+        throw error;
       });
-      const changed = await tx.users.update({
-        where: { id: row.target_id },
-        data: { email: row.new_email },
-        select: ADMIN_USER_SELECT,
-      });
-      await tx.app_sessions.deleteMany({ where: { userId: row.target_id } });
-      return changed;
-    });
     return { admin: adminUserDto(updated, actorId) };
   }
 }

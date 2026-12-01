@@ -116,7 +116,7 @@ function invalidRole(message: string): UnprocessableEntityException {
 const OWN_ROLE = 'Kamu tidak bisa mengubah role akunmu sendiri.';
 const LAST_SUPER_ADMIN = 'Minimal harus ada satu Super Admin';
 
-function isDuplicate(error: unknown): boolean {
+export function isDuplicate(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2002'
