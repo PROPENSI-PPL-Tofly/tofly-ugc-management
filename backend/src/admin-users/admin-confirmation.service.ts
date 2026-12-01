@@ -26,6 +26,7 @@ import { generateLoginCode } from '../auth/email/login-code-generator.js';
 import type { LoginCodeHasher } from '../auth/email/login-code-hash.js';
 import { sameToken } from '../auth/google/callback.js';
 import type { EmailMessage, EmailSender } from '../email/email-sender.js';
+import { confirmSubject } from './confirmation-subjects.js';
 
 export const CONFIRMATION_WINDOW_MINUTES = 15;
 
@@ -77,11 +78,6 @@ export interface ConfirmableSessions {
 
 function addMinutes(moment: Date, minutes: number): Date {
   return new Date(moment.getTime() + minutes * MINUTE_MS);
-}
-
-/** Apart from a sign-in code's HMAC input, so neither hash can stand in for the other. */
-function subjectOf(userId: string): string {
-  return `confirm:${userId}`;
 }
 
 export function confirmationEmail(to: string, code: string): EmailMessage {
@@ -140,7 +136,7 @@ export class AdminConfirmationService {
     const windowStart = addMinutes(now, -REQUEST_WINDOW_MINUTES);
     const stored = await this.prisma.$transaction(async (tx) => {
       // One request at a time per Super Admin, so two at once cannot both take the last slot.
-      await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${subjectOf(userId)}))`;
+      await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${confirmSubject(userId)}))`;
       const recent = { user_id: userId, created_at: { gt: windowStart } };
       if (
         (await tx.admin_confirmation_codes.count({ where: recent })) >=
@@ -167,7 +163,7 @@ export class AdminConfirmationService {
       return tx.admin_confirmation_codes.create({
         data: {
           user_id: userId,
-          code_hash: this.hash(subjectOf(userId), code),
+          code_hash: this.hash(confirmSubject(userId), code),
           created_at: now,
           expires_at: addMinutes(now, CODE_LIFETIME_MINUTES),
         },
@@ -227,7 +223,7 @@ export class AdminConfirmationService {
       returning attempts`;
     if (taken.length !== 1) throw expired();
 
-    if (!sameToken(row.code_hash, this.hash(subjectOf(userId), code))) {
+    if (!sameToken(row.code_hash, this.hash(confirmSubject(userId), code))) {
       const left = attemptsLeft(taken[0].attempts);
       if (left <= 0) throw expired();
       throw new UnprocessableEntityException({
