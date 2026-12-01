@@ -60,10 +60,13 @@ const hash = (subject: string, code: string) =>
   `h(${subject}|${[...code].reverse().join('')})`;
 
 function setup({ users = USERS, hasher = vi.fn(hash) } = {}) {
+  // Each test gets its own copy of the table, which an update really changes, so a read after it
+  // sees the new email as the database would.
+  const table = users.map((row) => ({ ...row }));
   const findUser = vi.fn(
     ({ where }: { where: { id?: string; email?: string } }) =>
       Promise.resolve(
-        users.find((row) =>
+        table.find((row) =>
           where.id === undefined
             ? row.email === where.email
             : row.id === where.id,
@@ -78,16 +81,17 @@ function setup({ users = USERS, hasher = vi.fn(hash) } = {}) {
   };
   // The account as the update leaves it: the stored row with the changed columns.
   const updateUser = vi.fn(
-    ({ where, data }: { where: { id: string }; data: Partial<UserRow> }) =>
-      Promise.resolve({
-        ...users.find((row) => row.id === where.id)!,
-        ...data,
-      }),
+    ({ where, data }: { where: { id: string }; data: Partial<UserRow> }) => {
+      const row = table.find((user) => user.id === where.id)!;
+      Object.assign(row, data);
+      return Promise.resolve({ ...row });
+    },
   );
   const tx = {
     users: { findUnique: findUser, update: updateUser },
     admin_email_changes: changes,
     app_sessions: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
+    audit_logs: { create: vi.fn().mockResolvedValue({}) },
     $executeRaw: vi.fn().mockResolvedValue(1),
   };
   const prisma = {
@@ -596,5 +600,73 @@ describe('AdminEmailChangeService.confirm, the right code (OWASP A06, A07, A08:2
     );
     expect(tx.users.update).not.toHaveBeenCalled();
     expect(tx.app_sessions.deleteMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminEmailChangeService.confirm, Log Aktivitas (OWASP A09:2025)', () => {
+  it('records admin_changed with the old and new email, on the same transaction as the change', async () => {
+    const { tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    expect(tx.audit_logs.create).toHaveBeenCalledTimes(1);
+    expect(tx.audit_logs.create.mock.calls[0][0].data).toMatchObject({
+      actor_user_id: ACTOR,
+      actor_name: 'Gunta',
+      actor_role: 'super_admin',
+      category: 'akses_admin',
+      action: 'admin_changed',
+      target_type: 'admin',
+      target_id: ADMIN,
+      target_label: 'Bimo',
+      old_values: { email: 'bimo@tofly.id' },
+      new_values: { email: NEW_EMAIL },
+    });
+  });
+
+  it('never writes the code or its hash into the log', async () => {
+    const { tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    expect(tx.audit_logs.create).toHaveBeenCalledTimes(1);
+    const written = JSON.stringify(tx.audit_logs.create.mock.calls);
+    expect(written).not.toContain(CODE);
+    expect(written).not.toContain(liveChange().code_hash);
+  });
+
+  // AuditLogger names the actor as the users table has them when the entry is written. Written
+  // after the update, a Super Admin with no name who changed their own email would be logged as
+  // the new address, which did not exist when they acted.
+  it('names a nameless Super Admin who changed their own email by the address they acted with', async () => {
+    const nameless = USERS.map((row) =>
+      row.id === ACTOR ? { ...row, name: null } : row,
+    );
+    const { tx, changes, service } = setup({ users: nameless });
+    changes.findFirst.mockResolvedValue(
+      liveChange({
+        target_id: ACTOR,
+        old_email: 'gunta@tofly.id',
+        new_email: 'gunta.baru@tofly.id',
+        code_hash: hash(
+          emailChangeSubject(ACTOR, ACTOR, 'gunta.baru@tofly.id'),
+          CODE,
+        ),
+      }),
+    );
+
+    await service.confirm(ACTOR, ACTOR, 'change-1', CODE);
+
+    expect(tx.audit_logs.create.mock.calls[0][0].data).toMatchObject({
+      actor_name: 'gunta@tofly.id',
+      target_label: 'gunta@tofly.id',
+      old_values: { email: 'gunta@tofly.id' },
+      new_values: { email: 'gunta.baru@tofly.id' },
+    });
+    expect(tx.audit_logs.create.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.users.update.mock.invocationCallOrder[0],
+    );
   });
 });
