@@ -8,6 +8,8 @@ import {
   type EmailSender,
 } from '../src/email/email-sender.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import request from 'supertest';
+import { as, signIn } from './sessions.js';
 
 // SCRUM-330 against the real schema: a Super Admin changes the login email of a regular Admin or
 // their own, after a code emailed to their own current address and bound to that one change. The
@@ -37,6 +39,9 @@ describe('Admin email change (e2e)', () => {
   const outbox = new OutboxSender();
 
   async function cleanUp() {
+    await prisma.creators.deleteMany({
+      where: { users: { email: { startsWith: MARKER } } },
+    });
     await prisma.users.deleteMany({ where: { email: { startsWith: MARKER } } });
   }
 
@@ -143,6 +148,455 @@ describe('Admin email change (e2e)', () => {
         select count(*) as left from admin_email_changes
         where target_id = ${gone.id}::uuid`;
       expect(Number(left)).toBe(0);
+    });
+  });
+
+  describe('over HTTP', () => {
+    const ORIGIN = 'http://localhost:3000';
+    let superId: string;
+    let superCookie: string;
+
+    beforeAll(async () => {
+      const actor = await makeUser('super', {
+        admin_role: 'super_admin',
+        name: 'Super Gunta',
+      });
+      superId = actor.id;
+      superCookie = await signIn(app, { userId: actor.id, role: 'admin' });
+    });
+
+    beforeEach(async () => {
+      outbox.down = false;
+      outbox.sent.length = 0;
+      // Five an hour is per Super Admin; each test starts with the hour free.
+      await prisma.admin_email_changes.deleteMany({
+        where: { actor_id: superId },
+      });
+    });
+
+    /** The six digits of the last code sent to `to` with this subject. */
+    function codeIn(to: string, subject = 'Kode konfirmasi ganti email Tofly') {
+      const message = outbox.sent
+        .filter((sent) => sent.to === to && sent.subject === subject)
+        .at(-1);
+      const code = /: (\d{6})/.exec(message?.text ?? '')?.[1];
+      if (!code) throw new Error(`no code was sent to ${to}`);
+      return code;
+    }
+
+    /** The six digits of the last sign-in code sent to `to`. */
+    function signInCodeIn(to: string) {
+      const message = outbox.sent
+        .filter(
+          (sent) =>
+            sent.to === to && !sent.subject.startsWith('Kode konfirmasi'),
+        )
+        .at(-1);
+      const code = /(\d{6})/.exec(message?.text ?? '')?.[1];
+      if (!code) throw new Error(`no sign-in code was sent to ${to}`);
+      return code;
+    }
+
+    function requestChange(cookie: string, targetId: string, to: string) {
+      return as(app, cookie)
+        .post(`/admin-users/${targetId}/email-change`)
+        .send({ email: to });
+    }
+
+    function confirmChange(
+      cookie: string,
+      targetId: string,
+      changeId: string,
+      code: string,
+    ) {
+      return as(app, cookie)
+        .post(`/admin-users/${targetId}/email-change/${changeId}/confirm`)
+        .send({ code });
+    }
+
+    /** Asks for a change and answers its id and the code the Super Admin received. */
+    async function asked(targetId: string, to: string) {
+      const answer = await requestChange(superCookie, targetId, to).expect(200);
+      return {
+        changeId: answer.body.changeId as string,
+        code: codeIn(email('super')),
+      };
+    }
+
+    function signInRequest(address: string) {
+      return request(app.getHttpServer())
+        .post('/auth/email/request')
+        .set('Origin', ORIGIN)
+        .send({ email: address });
+    }
+
+    async function sessionsOf(userId: string) {
+      return prisma.app_sessions.count({ where: { userId } });
+    }
+
+    async function emailOf(userId: string) {
+      return (await prisma.users.findUniqueOrThrow({ where: { id: userId } }))
+        .email;
+    }
+
+    async function latestChangeOf(actorId: string) {
+      return prisma.admin_email_changes.findFirstOrThrow({
+        where: { actor_id: actorId },
+        orderBy: { created_at: 'desc' },
+      });
+    }
+
+    function otherThan(code: string): string {
+      return code === '000000' ? '111111' : '000000';
+    }
+
+    // OWASP A01:2025: only a Super Admin reaches either route, and never for another Super Admin.
+    it('refuses nobody, an Admin, a creator, and a Super Admin aiming at another Super Admin', async () => {
+      const target = await makeUser('access-target');
+      const adminCookie = await signIn(app, {
+        userId: target.id,
+        role: 'admin',
+      });
+      const creatorUser = await prisma.users.create({
+        data: { email: email('access-creator') },
+      });
+      const creator = await prisma.creators.create({
+        data: { user_id: creatorUser.id, first_name: 'Kreator' },
+      });
+      const creatorCookie = await signIn(app, {
+        userId: creatorUser.id,
+        role: 'creator',
+        creatorId: creator.id,
+      });
+      const otherSuper = await makeUser('access-other-super', {
+        admin_role: 'super_admin',
+      });
+      const body = { email: email('access-new') };
+      const path = `/admin-users/${target.id}/email-change`;
+      const confirmPath = `${path}/00000000-0000-4000-8000-000000000000/confirm`;
+      const nobody = () => request(app.getHttpServer());
+
+      await nobody().post(path).set('Origin', ORIGIN).send(body).expect(401);
+      await nobody()
+        .post(confirmPath)
+        .set('Origin', ORIGIN)
+        .send({ code: '482193' })
+        .expect(401);
+      await as(app, adminCookie).post(path).send(body).expect(403);
+      await as(app, adminCookie)
+        .post(confirmPath)
+        .send({ code: '482193' })
+        .expect(403);
+      await as(app, creatorCookie).post(path).send(body).expect(403);
+      const refused = await requestChange(
+        superCookie,
+        otherSuper.id,
+        email('access-new'),
+      ).expect(403);
+
+      expect(refused.body.code).toBe('EMAIL_CHANGE_FORBIDDEN');
+      expect(outbox.sent).toHaveLength(0);
+      expect(await emailOf(otherSuper.id)).toBe(email('access-other-super'));
+    });
+
+    it('changes a regular Admin email, ends their sessions, logs it and tells the old address', async () => {
+      const target = await makeUser('happy', { name: 'Bimo' });
+      await signIn(app, { userId: target.id, role: 'admin' });
+      const { changeId, code } = await asked(target.id, email('happy-new'));
+
+      const done = await confirmChange(
+        superCookie,
+        target.id,
+        changeId,
+        code,
+      ).expect(200);
+
+      expect(done.body).toMatchObject({
+        admin: { id: target.id, email: email('happy-new') },
+        signedOut: false,
+      });
+      // Only the usual sliding refresh of the session, never its removal.
+      expect(String(done.headers['set-cookie'] ?? '')).not.toMatch(
+        /__session=;/,
+      );
+      expect(await emailOf(target.id)).toBe(email('happy-new'));
+      expect(await sessionsOf(target.id)).toBe(0);
+      expect(await sessionsOf(superId)).toBeGreaterThan(0);
+      const [entry] = await prisma.audit_logs.findMany({
+        where: { target_id: target.id, action: 'admin_changed' },
+      });
+      expect(entry).toMatchObject({
+        actor_user_id: superId,
+        old_values: { email: email('happy') },
+        new_values: { email: email('happy-new') },
+      });
+      expect(JSON.stringify(entry)).not.toContain(code);
+      const notice = outbox.sent.find((sent) => sent.to === email('happy'));
+      expect(notice?.text).toContain('oleh Super Gunta');
+      expect(notice?.text).not.toContain(code);
+      expect(notice?.text).not.toContain(email('happy-new'));
+    });
+
+    // OWASP A06:2025 (TOCTOU): both submissions pass the comparison; the claim lets one through.
+    it('applies one code once when it is submitted twice at the same moment', async () => {
+      const target = await makeUser('twice');
+      const { changeId, code } = await asked(target.id, email('twice-new'));
+
+      const answers = await Promise.all([
+        confirmChange(superCookie, target.id, changeId, code),
+        confirmChange(superCookie, target.id, changeId, code),
+      ]);
+
+      expect(answers.map((answer) => answer.status).sort()).toEqual([200, 422]);
+      expect(
+        await prisma.audit_logs.count({
+          where: { target_id: target.id, action: 'admin_changed' },
+        }),
+      ).toBe(1);
+    });
+
+    // OWASP A06:2025 (TOCTOU): the address was free for both requests; the unique index decides.
+    it('gives one address to one Admin when two changes claim it at the same moment', async () => {
+      // Two Super Admins: one asking twice would retire their own first code.
+      const otherSuper = await makeUser('race-super', {
+        admin_role: 'super_admin',
+      });
+      const otherCookie = await signIn(app, {
+        userId: otherSuper.id,
+        role: 'admin',
+      });
+      const first = await makeUser('race-a');
+      const second = await makeUser('race-b');
+      const a = await asked(first.id, email('race-new'));
+      await requestChange(otherCookie, second.id, email('race-new')).expect(
+        200,
+      );
+      const b = {
+        changeId: (await latestChangeOf(otherSuper.id)).id,
+        code: codeIn(email('race-super')),
+      };
+
+      const answers = await Promise.all([
+        confirmChange(superCookie, first.id, a.changeId, a.code),
+        confirmChange(otherCookie, second.id, b.changeId, b.code),
+      ]);
+
+      expect(answers.map((answer) => answer.status).sort()).toEqual([200, 422]);
+      const refused = answers.find((answer) => answer.status === 422)!;
+      expect(refused.body.errors).toEqual({ email: 'Email sudah dipakai' });
+      expect(
+        await prisma.users.count({ where: { email: email('race-new') } }),
+      ).toBe(1);
+    });
+
+    // OWASP A06:2025: the advisory lock makes six requests at once count as six, not five each.
+    it('sends only five codes when six requests arrive at once', async () => {
+      const actor = await makeUser('burst', { admin_role: 'super_admin' });
+      const cookie = await signIn(app, { userId: actor.id, role: 'admin' });
+      const target = await makeUser('burst-target');
+
+      const answers = await Promise.all(
+        Array.from({ length: 6 }, (_, n) =>
+          requestChange(cookie, target.id, email(`burst-new-${n}`)),
+        ),
+      );
+
+      expect(answers.map((answer) => answer.status).sort()).toEqual([
+        200, 200, 200, 200, 200, 429,
+      ]);
+      expect(
+        await prisma.admin_email_changes.count({
+          where: { actor_id: actor.id },
+        }),
+      ).toBe(5);
+    });
+
+    // OWASP A07:2025: a try is committed before the change is attempted, so the rollback of a
+    // refused change cannot give it back.
+    it('keeps a wrong guess counted, and the try of a refused change, after the rollback', async () => {
+      const target = await makeUser('tries');
+      const { changeId, code } = await asked(target.id, email('tries-new'));
+
+      await confirmChange(
+        superCookie,
+        target.id,
+        changeId,
+        otherThan(code),
+      ).expect(422);
+      // Promoted meanwhile, so the right code is refused inside the transaction, after its claim.
+      await prisma.users.update({
+        where: { id: target.id },
+        data: { admin_role: 'super_admin' },
+      });
+      await confirmChange(superCookie, target.id, changeId, code).expect(403);
+
+      const row = await prisma.admin_email_changes.findUniqueOrThrow({
+        where: { id: changeId },
+      });
+      expect(row.attempts).toBe(2);
+      expect(row.used_at).toBeNull();
+      expect(await emailOf(target.id)).toBe(email('tries'));
+    });
+
+    // OWASP A08:2025 (dynamic linking): the code is bound to the stored change; editing the row
+    // breaks the match even with the right code.
+    it('refuses the right code once the stored new address was edited', async () => {
+      const target = await makeUser('tamper');
+      const { changeId, code } = await asked(target.id, email('tamper-new'));
+      await prisma.admin_email_changes.update({
+        where: { id: changeId },
+        data: { new_email: email('tamper-attacker') },
+      });
+
+      const refused = await confirmChange(
+        superCookie,
+        target.id,
+        changeId,
+        code,
+      ).expect(422);
+
+      expect(refused.body.code).toBe('CONFIRMATION_WRONG');
+      expect(await emailOf(target.id)).toBe(email('tamper'));
+      expect(
+        await prisma.users.count({
+          where: { email: email('tamper-attacker') },
+        }),
+      ).toBe(0);
+    });
+
+    // OWASP A04:2025 (domain separation): one secret hashes all three codes; a hash made for a
+    // confirmation or a sign-in, copied into a change, never accepts its own code there.
+    it('refuses a confirmation code and a sign-in code, even with their hashes copied in', async () => {
+      const target = await makeUser('domains');
+      const { changeId } = await asked(target.id, email('domains-new'));
+
+      await as(app, superCookie).post('/admin-users/confirmation').expect(200);
+      const confirmCode = codeIn(email('super'), 'Kode konfirmasi Tofly');
+      const confirmRow = await prisma.admin_confirmation_codes.findFirstOrThrow(
+        {
+          where: { user_id: superId },
+          orderBy: { created_at: 'desc' },
+        },
+      );
+      await prisma.admin_email_changes.update({
+        where: { id: changeId },
+        data: { code_hash: confirmRow.code_hash },
+      });
+      const viaConfirm = await confirmChange(
+        superCookie,
+        target.id,
+        changeId,
+        confirmCode,
+      ).expect(422);
+      expect(viaConfirm.body.code).toBe('CONFIRMATION_WRONG');
+
+      await signInRequest(email('super')).expect(200);
+      const signInCode = signInCodeIn(email('super'));
+      const signInRow = await prisma.login_codes.findFirstOrThrow({
+        where: { email: email('super') },
+        orderBy: { created_at: 'desc' },
+      });
+      await prisma.admin_email_changes.update({
+        where: { id: changeId },
+        data: { code_hash: signInRow.code_hash },
+      });
+      const viaSignIn = await confirmChange(
+        superCookie,
+        target.id,
+        changeId,
+        signInCode,
+      ).expect(422);
+      expect(viaSignIn.body.code).toBe('CONFIRMATION_WRONG');
+      expect(await emailOf(target.id)).toBe(email('domains'));
+    });
+
+    // OWASP A07:2025: the old address stops being a way in, and a code it already had dies too.
+    it('refuses a sign-in code the old address got before the change', async () => {
+      const target = await makeUser('old-address');
+      await signInRequest(email('old-address')).expect(200);
+      const earlyCode = signInCodeIn(email('old-address'));
+      const { changeId, code } = await asked(
+        target.id,
+        email('old-address-new'),
+      );
+      await confirmChange(superCookie, target.id, changeId, code).expect(200);
+
+      const refused = await request(app.getHttpServer())
+        .post('/auth/email/verify')
+        .set('Origin', ORIGIN)
+        .send({ email: email('old-address'), code: earlyCode });
+
+      expect(refused.status).not.toBe(200);
+      expect(refused.headers['set-cookie']).toBeUndefined();
+      expect(await sessionsOf(target.id)).toBe(0);
+    });
+
+    // OWASP A07:2025: a Super Admin who changed their own email is signed out by the same answer.
+    it('signs a Super Admin out, cookie included, when they changed their own email', async () => {
+      const self = await makeUser('self', { admin_role: 'super_admin' });
+      const cookie = await signIn(app, { userId: self.id, role: 'admin' });
+      await requestChange(cookie, self.id, email('self-new')).expect(200);
+      const { id: changeId } = await latestChangeOf(self.id);
+
+      const done = await confirmChange(
+        cookie,
+        self.id,
+        changeId,
+        codeIn(email('self')),
+      ).expect(200);
+
+      expect(done.body.signedOut).toBe(true);
+      expect(String(done.headers['set-cookie'])).toMatch(/__session=;/);
+      expect(await sessionsOf(self.id)).toBe(0);
+      await as(app, cookie).get('/admin-users').expect(401);
+    });
+
+    // OWASP A10:2025: a change refused inside the transaction leaves nothing half done.
+    it('leaves the email, the sessions, the log and the cookie as they were when a confirm is refused', async () => {
+      const self = await makeUser('rollback', { admin_role: 'super_admin' });
+      const cookie = await signIn(app, { userId: self.id, role: 'admin' });
+      await requestChange(cookie, self.id, email('rollback-new')).expect(200);
+      const { id: changeId } = await latestChangeOf(self.id);
+      // Someone else takes the address after the request and before the code comes back.
+      await makeUser('rollback-new');
+
+      const refused = await confirmChange(
+        cookie,
+        self.id,
+        changeId,
+        codeIn(email('rollback')),
+      ).expect(422);
+
+      expect(String(refused.headers['set-cookie'] ?? '')).not.toMatch(
+        /__session=;/,
+      );
+      expect(await emailOf(self.id)).toBe(email('rollback'));
+      expect(await sessionsOf(self.id)).toBeGreaterThan(0);
+      expect(
+        await prisma.audit_logs.count({
+          where: { target_id: self.id, action: 'admin_changed' },
+        }),
+      ).toBe(0);
+      expect(
+        outbox.sent.filter((sent) => sent.subject.startsWith('Email masuk')),
+      ).toHaveLength(0);
+      await as(app, cookie).get('/admin-users').expect(200);
+    });
+
+    // OWASP A10:2025: an unsent code is burned, so nobody can use what nobody received.
+    it('burns a code that could not be sent and changes nothing', async () => {
+      const target = await makeUser('down');
+      outbox.down = true;
+
+      await requestChange(superCookie, target.id, email('down-new')).expect(
+        503,
+      );
+
+      const row = await prisma.admin_email_changes.findFirstOrThrow({
+        where: { target_id: target.id },
+      });
+      expect(row.used_at).not.toBeNull();
+      expect(await emailOf(target.id)).toBe(email('down'));
     });
   });
 });
