@@ -23,10 +23,14 @@ import { unauthenticated } from '../auth/creator-request.js';
 import type { EmailSender } from '../email/email-sender.js';
 import { emailChangeCodeEmail } from './admin-email-change-emails.js';
 import {
+  ADMIN_USER_SELECT,
   adminLabelOf,
   adminNotFound,
+  adminUserDto,
   emailTaken,
+  type AdminUserRow,
 } from './admin-users.service.js';
+import type { AdminUserDto } from './dto/admin-user.dto.js';
 import { emailChangeSubject } from './confirmation-subjects.js';
 import { expired, isLive, type CodeRow } from './admin-confirmation.service.js';
 import { refuseOverHourlyLimit } from './request-limit.js';
@@ -73,19 +77,24 @@ export interface EmailChangeRows {
   updateMany(args: object): Promise<{ count: number }>;
 }
 
+/** What a request and an applied change do on one transaction. */
+export interface EmailChangeTransaction {
+  admin_email_changes: EmailChangeRows;
+  users: EmailChangeUsers & { update(args: object): Promise<AdminUserRow> };
+  app_sessions: {
+    deleteMany(args: { where: { userId: string } }): Promise<unknown>;
+  };
+  $executeRaw(
+    query: TemplateStringsArray,
+    ...values: unknown[]
+  ): Promise<number>;
+}
+
 export interface EmailChangeClient {
   users: EmailChangeUsers;
   admin_email_changes: EmailChangeRows;
   $queryRaw<T>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
-  $transaction<T>(
-    work: (tx: {
-      admin_email_changes: EmailChangeRows;
-      $executeRaw(
-        query: TemplateStringsArray,
-        ...values: unknown[]
-      ): Promise<number>;
-    }) => Promise<T>,
-  ): Promise<T>;
+  $transaction<T>(work: (tx: EmailChangeTransaction) => Promise<T>): Promise<T>;
 }
 
 const TARGET_SELECT = {
@@ -233,7 +242,7 @@ export class AdminEmailChangeService {
     targetId: string,
     changeId: string,
     code: string,
-  ): Promise<void> {
+  ): Promise<{ admin: AdminUserDto }> {
     const row = (await this.prisma.admin_email_changes.findFirst({
       where: { id: changeId, actor_id: actorId, target_id: targetId },
       select: CHANGE_SELECT,
@@ -263,5 +272,17 @@ export class AdminEmailChangeService {
         attemptsLeft: left,
       });
     }
+
+    // The email and the sessions started under the old one change together or not at all.
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.users.update({
+        where: { id: row.target_id },
+        data: { email: row.new_email },
+        select: ADMIN_USER_SELECT,
+      });
+      await tx.app_sessions.deleteMany({ where: { userId: row.target_id } });
+      return changed;
+    });
+    return { admin: adminUserDto(updated, actorId) };
   }
 }
