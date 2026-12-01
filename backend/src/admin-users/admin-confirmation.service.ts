@@ -5,19 +5,13 @@
 // table: a confirmation code can never sign anyone in.
 
 import {
-  HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { unauthenticated } from '../auth/creator-request.js';
-import {
-  CODE_LIFETIME_MINUTES,
-  MAX_REQUESTS_PER_WINDOW,
-  REQUEST_WINDOW_MINUTES,
-} from '../auth/email/code-request.service.js';
+import { CODE_LIFETIME_MINUTES } from '../auth/email/code-request.service.js';
 import {
   MAX_CODE_ATTEMPTS,
   attemptsLeft,
@@ -27,6 +21,7 @@ import type { LoginCodeHasher } from '../auth/email/login-code-hash.js';
 import { sameToken } from '../auth/google/callback.js';
 import type { EmailMessage, EmailSender } from '../email/email-sender.js';
 import { confirmSubject } from './confirmation-subjects.js';
+import { refuseOverHourlyLimit } from './request-limit.js';
 
 export const CONFIRMATION_WINDOW_MINUTES = 15;
 
@@ -133,33 +128,14 @@ export class AdminConfirmationService {
 
     const now = this.now();
     const code = this.code();
-    const windowStart = addMinutes(now, -REQUEST_WINDOW_MINUTES);
     const stored = await this.prisma.$transaction(async (tx) => {
       // One request at a time per Super Admin, so two at once cannot both take the last slot.
       await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${confirmSubject(userId)}))`;
-      const recent = { user_id: userId, created_at: { gt: windowStart } };
-      if (
-        (await tx.admin_confirmation_codes.count({ where: recent })) >=
-        MAX_REQUESTS_PER_WINDOW
-      ) {
-        const oldest = (await tx.admin_confirmation_codes.findFirst({
-          where: recent,
-          orderBy: { created_at: 'asc' },
-          select: { created_at: true },
-        })) as { created_at: Date };
-        const freesAt = addMinutes(oldest.created_at, REQUEST_WINDOW_MINUTES);
-        const retryAfterMinutes = Math.ceil(
-          (freesAt.getTime() - now.getTime()) / MINUTE_MS,
-        );
-        throw new HttpException(
-          {
-            code: 'CONFIRMATION_LIMITED',
-            message: `Terlalu banyak permintaan. Coba lagi dalam ${retryAfterMinutes} menit.`,
-            retryAfterMinutes,
-          },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
+      await refuseOverHourlyLimit(
+        tx.admin_confirmation_codes,
+        { user_id: userId },
+        now,
+      );
       return tx.admin_confirmation_codes.create({
         data: {
           user_id: userId,

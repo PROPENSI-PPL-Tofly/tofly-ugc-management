@@ -5,18 +5,12 @@
 
 import {
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { AuditLogger } from '../audit/audit-logger.js';
-import {
-  CODE_LIFETIME_MINUTES,
-  MAX_REQUESTS_PER_WINDOW,
-  REQUEST_WINDOW_MINUTES,
-} from '../auth/email/code-request.service.js';
+import { CODE_LIFETIME_MINUTES } from '../auth/email/code-request.service.js';
 import { generateLoginCode } from '../auth/email/login-code-generator.js';
 import type { LoginCodeHasher } from '../auth/email/login-code-hash.js';
 import type { AdminRole } from '../auth/google/ports.js';
@@ -29,6 +23,7 @@ import {
   emailTaken,
 } from './admin-users.service.js';
 import { emailChangeSubject } from './confirmation-subjects.js';
+import { refuseOverHourlyLimit } from './request-limit.js';
 
 const MINUTE_MS = 60_000;
 
@@ -150,33 +145,14 @@ export class AdminEmailChangeService {
 
     const now = this.now();
     const code = this.code();
-    const windowStart = addMinutes(now, -REQUEST_WINDOW_MINUTES);
     const stored = await this.prisma.$transaction(async (tx) => {
       // One request at a time per Super Admin, so two at once cannot both take the last slot.
       await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${`email-change:${actorId}`}))`;
-      const recent = { actor_id: actorId, created_at: { gt: windowStart } };
-      if (
-        (await tx.admin_email_changes.count({ where: recent })) >=
-        MAX_REQUESTS_PER_WINDOW
-      ) {
-        const oldest = (await tx.admin_email_changes.findFirst({
-          where: recent,
-          orderBy: { created_at: 'asc' },
-          select: { created_at: true },
-        })) as { created_at: Date };
-        const freesAt = addMinutes(oldest.created_at, REQUEST_WINDOW_MINUTES);
-        const retryAfterMinutes = Math.ceil(
-          (freesAt.getTime() - now.getTime()) / MINUTE_MS,
-        );
-        throw new HttpException(
-          {
-            code: 'CONFIRMATION_LIMITED',
-            message: `Terlalu banyak permintaan. Coba lagi dalam ${retryAfterMinutes} menit.`,
-            retryAfterMinutes,
-          },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
+      await refuseOverHourlyLimit(
+        tx.admin_email_changes,
+        { actor_id: actorId },
+        now,
+      );
       // Only the newest code counts: asking again makes every older one useless.
       await tx.admin_email_changes.updateMany({
         where: { actor_id: actorId, used_at: null },
