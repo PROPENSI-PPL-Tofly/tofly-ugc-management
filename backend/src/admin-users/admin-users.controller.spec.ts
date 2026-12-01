@@ -4,6 +4,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { GUARDS_METADATA, HTTP_CODE_METADATA } from '@nestjs/common/constants';
+import type { Response } from 'express';
 import type { AdminRequest } from '../auth/admin.guard.js';
 import { SuperAdminGuard } from '../auth/super-admin.guard.js';
 import { AdminUsersController } from './admin-users.controller.js';
@@ -33,6 +34,7 @@ function setup(confirmed = false) {
     cookieName: vi.fn(() => COOKIE),
     isConfirmed: vi.fn().mockResolvedValue(confirmed),
     confirmedUntil: vi.fn().mockResolvedValue(null),
+    logout: vi.fn().mockResolvedValue(undefined),
   };
   const confirmation = {
     request: vi.fn().mockResolvedValue({ validMinutes: 10 }),
@@ -339,4 +341,63 @@ describe('AdminUsersController, Ganti Email (OWASP A01:2025)', () => {
       expect(emailChange.confirm).not.toHaveBeenCalled();
     },
   );
+});
+
+// SCRUM-330: a Super Admin who changed their own email has had every session ended, this one too,
+// so the browser's copy of it goes in the same answer, and only once the change is committed.
+describe('AdminUsersController, Ganti Email of your own address (OWASP A07:2025)', () => {
+  const CHANGE = '6d2c1b0a-9f8e-4d7c-b6a5-4433221100ff';
+  const response = { clearCookie: vi.fn() } as unknown as Response;
+
+  it('removes the session cookie after a committed change of their own email', async () => {
+    const { emailChange, sessions, controller } = setup();
+    emailChange.confirm.mockResolvedValue({
+      admin: { id: 'user-super' },
+      signedOut: true,
+    });
+
+    const answer = await controller.confirmEmailChange(
+      'user-super',
+      CHANGE,
+      { code: '482193' },
+      SIGNED_IN,
+      response,
+    );
+
+    expect(sessions.logout).toHaveBeenCalledWith('opaque-id', response);
+    expect(answer).toEqual({ admin: { id: 'user-super' }, signedOut: true });
+  });
+
+  it('keeps the session of a Super Admin who changed another Admin email', async () => {
+    const { sessions, controller } = setup();
+
+    await controller.confirmEmailChange(
+      ID,
+      CHANGE,
+      { code: '482193' },
+      SIGNED_IN,
+      response,
+    );
+
+    expect(sessions.logout).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session and its cookie when the change is refused', async () => {
+    const { emailChange, sessions, controller } = setup();
+    const refused = new UnprocessableEntityException({
+      code: 'CONFIRMATION_WRONG',
+    });
+    emailChange.confirm.mockRejectedValue(refused);
+
+    await expect(
+      controller.confirmEmailChange(
+        'user-super',
+        CHANGE,
+        { code: '482193' },
+        SIGNED_IN,
+        response,
+      ),
+    ).rejects.toBe(refused);
+    expect(sessions.logout).not.toHaveBeenCalled();
+  });
 });
