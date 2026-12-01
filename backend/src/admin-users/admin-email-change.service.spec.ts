@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { AuditLogger } from '../audit/audit-logger.js';
 import { AdminEmailChangeService } from './admin-email-change.service.js';
+import { ADMIN_USER_SELECT } from './admin-users.service.js';
 import { emailChangeSubject } from './confirmation-subjects.js';
 
 // SCRUM-330: a Super Admin changes the login email of a regular Admin, or their own, after a code
@@ -75,9 +76,18 @@ function setup({ users = USERS, hasher = vi.fn(hash) } = {}) {
     findFirst: vi.fn().mockResolvedValue(null),
     updateMany: vi.fn().mockResolvedValue({ count: 1 }),
   };
+  // The account as the update leaves it: the stored row with the changed columns.
+  const updateUser = vi.fn(
+    ({ where, data }: { where: { id: string }; data: Partial<UserRow> }) =>
+      Promise.resolve({
+        ...users.find((row) => row.id === where.id)!,
+        ...data,
+      }),
+  );
   const tx = {
-    users: { findUnique: findUser },
+    users: { findUnique: findUser, update: updateUser },
     admin_email_changes: changes,
+    app_sessions: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
     $executeRaw: vi.fn().mockResolvedValue(1),
   };
   const prisma = {
@@ -513,5 +523,78 @@ describe('AdminEmailChangeService.confirm, the tries (OWASP A07:2025)', () => {
 
     expect(error.getResponse()).toEqual(EXPIRED);
     expect(hasher).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminEmailChangeService.confirm, the right code (OWASP A06, A07, A08:2025)', () => {
+  it('changes the email and ends every session of that account, in one transaction', async () => {
+    const { prisma, tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    const answer = await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(tx.users.update).toHaveBeenCalledWith({
+      where: { id: ADMIN },
+      data: { email: NEW_EMAIL },
+      select: ADMIN_USER_SELECT,
+    });
+    // A session started under the old address must not outlive it.
+    expect(tx.app_sessions.deleteMany).toHaveBeenCalledWith({
+      where: { userId: ADMIN },
+    });
+    expect(answer.admin).toMatchObject({
+      id: ADMIN,
+      email: NEW_EMAIL,
+      isSelf: false,
+    });
+  });
+
+  it('ends their own sessions when the Super Admin changed their own email', async () => {
+    const { tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(
+      liveChange({
+        target_id: ACTOR,
+        old_email: 'gunta@tofly.id',
+        new_email: 'gunta.baru@tofly.id',
+        code_hash: hash(
+          emailChangeSubject(ACTOR, ACTOR, 'gunta.baru@tofly.id'),
+          CODE,
+        ),
+      }),
+    );
+
+    const answer = await service.confirm(ACTOR, ACTOR, 'change-1', CODE);
+
+    expect(tx.app_sessions.deleteMany).toHaveBeenCalledWith({
+      where: { userId: ACTOR },
+    });
+    expect(answer.admin).toMatchObject({
+      email: 'gunta.baru@tofly.id',
+      isSelf: true,
+    });
+  });
+
+  // The row is data anyone with database access could edit; the code was bound to the change
+  // when it was made, so an edited row no longer matches it.
+  it.each([
+    [
+      'an address edited after the request',
+      { new_email: 'penyusup@luar.test' },
+    ],
+    ['a target edited after the request', { target_id: RESTING }],
+  ])('refuses the right code for %s', async (_, edit) => {
+    const { tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange(edit));
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', CODE),
+    );
+
+    expect((error.getResponse() as { code: string }).code).toBe(
+      'CONFIRMATION_WRONG',
+    );
+    expect(tx.users.update).not.toHaveBeenCalled();
+    expect(tx.app_sessions.deleteMany).not.toHaveBeenCalled();
   });
 });
