@@ -266,7 +266,7 @@ export class AdminEmailChangeService {
     targetId: string,
     changeId: string,
     code: string,
-  ): Promise<{ admin: AdminUserDto }> {
+  ): Promise<{ admin: AdminUserDto; signedOut: boolean }> {
     const row = (await this.prisma.admin_email_changes.findFirst({
       where: { id: changeId, actor_id: actorId, target_id: targetId },
       select: CHANGE_SELECT,
@@ -342,7 +342,12 @@ export class AdminEmailChangeService {
         throw error;
       });
     await this.notifyOldAddress(actorId, row, now);
-    return { admin: adminUserDto(updated, actorId) };
+    // The changed account's sessions all ended above; when it is the Super Admin's own, that
+    // includes the session that sent this, which the page must know to stop using it.
+    return {
+      admin: adminUserDto(updated, actorId),
+      signedOut: row.target_id === actorId,
+    };
   }
 
   /**
