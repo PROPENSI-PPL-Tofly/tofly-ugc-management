@@ -7,14 +7,8 @@ import { useFirstBoxFocus } from "@/components/auth/use-first-box-focus";
 import { Button } from "@/components/ui/button";
 import { ALERT } from "@/components/ui/form-classes";
 import { Modal } from "@/components/ui/modal";
-import {
-  CODE_MINUTES,
-  CONFIRMATION_MINUTES,
-  requestConfirmation,
-  verifyConfirmation,
-  type ConfirmationRequest,
-  type SensitiveAction,
-} from "@/lib/admin-users-api";
+import { CODE_MINUTES, type ConfirmationRequest } from "@/lib/admin-users-api";
+import type { CodeChallenge } from "./code-challenge";
 
 /** The same pause between codes the sign-in screen asks for. */
 export const RESEND_AFTER_SECONDS = 60;
@@ -23,25 +17,19 @@ const INCOMPLETE = `Masukkan ${CODE_LENGTH} digit kode.`;
 const EXPIRED = "Kode sudah kedaluwarsa. Kirim ulang kode.";
 const CHECK_FAILED = "Kode tidak bisa diperiksa. Coba lagi.";
 
-const ACTION_NAME: Record<SensitiveAction, string> = {
-  role_change: "Mengubah peran",
-  deactivate: "Menonaktifkan admin",
-  add_super_admin: "Menambah Super Admin",
-  reactivate_super_admin: "Mengaktifkan kembali Super Admin",
-};
-
 /**
  * The email-code prompt in front of a sensitive change (AC 11). It sends a code when it opens,
- * checks the six digits, and says until when the session is confirmed; the action itself waits
- * until then, so the page never sends the change on an unchecked code.
+ * checks the six digits, and hands on what a right code unlocked; the action itself waits until
+ * then, so the page never sends the change on an unchecked code. How a code is sent and checked is
+ * its challenge's (Strategy, SCRUM-330): this prompt never asks which challenge it holds.
  */
-export function AdminCodePrompt({
-  action,
+export function AdminCodePrompt<T>({
+  challenge,
   onConfirmed,
   onCancel,
 }: {
-  action: SensitiveAction;
-  onConfirmed: (expiresAt: string) => void;
+  challenge: CodeChallenge<T>;
+  onConfirmed: (value: T) => void;
   onCancel: () => void;
 }) {
   const formId = useId();
@@ -66,7 +54,7 @@ export function AdminCodePrompt({
     startOver(null);
 
     try {
-      const outcome = await requestConfirmation();
+      const outcome = await challenge.request();
       setRequest(outcome);
       if (outcome.kind === "limited" || outcome.kind === "failed") {
         setProblem(outcome.message);
@@ -74,7 +62,7 @@ export function AdminCodePrompt({
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [challenge]);
 
   // One code per opening; a later one is the resend button's work. The ref holds across the second
   // run StrictMode gives an effect in development, which would otherwise email a second code and
@@ -104,10 +92,10 @@ export function AdminCodePrompt({
     setProblem(null);
 
     try {
-      const outcome = await verifyConfirmation(code);
+      const outcome = await challenge.verify(code);
 
       if (outcome.kind === "confirmed") {
-        onConfirmed(outcome.expiresAt);
+        onConfirmed(outcome.value);
         return;
       }
 
@@ -145,13 +133,12 @@ export function AdminCodePrompt({
     >
       <form id={formId} onSubmit={(event) => void submit(event)}>
         <p className="text-[13px] text-ink-2">
-          {ACTION_NAME[action]} perlu kode dari email kamu. Kode berlaku{" "}
+          {challenge.purpose} perlu kode dari email kamu. Kode berlaku{" "}
           {request?.kind === "sent" ? request.validMinutes : CODE_MINUTES} menit.
         </p>
-        <p className="mt-1 text-xs text-muted">
-          Setelah dikonfirmasi, perubahan berikutnya tidak perlu kode selama {CONFIRMATION_MINUTES}{" "}
-          menit.
-        </p>
+        {challenge.note === null ? null : (
+          <p className="mt-1 text-xs text-muted">{challenge.note}</p>
+        )}
 
         {request === null ? (
           <p role="status" className="mt-3 text-[13px] text-muted">

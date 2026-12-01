@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { requestConfirmation, verifyConfirmation } from "@/lib/admin-users-api";
 import { AdminCodePrompt } from "./admin-code-prompt";
+import { sessionChallenge } from "./code-challenge";
 
 vi.mock("@/lib/admin-users-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/admin-users-api")>();
@@ -19,7 +20,13 @@ function code(): string {
 
 function renderPrompt() {
   const onConfirmed = vi.fn();
-  render(<AdminCodePrompt action="role_change" onConfirmed={onConfirmed} onCancel={vi.fn()} />);
+  render(
+    <AdminCodePrompt
+      challenge={sessionChallenge("role_change")}
+      onConfirmed={onConfirmed}
+      onCancel={vi.fn()}
+    />,
+  );
   return { onConfirmed };
 }
 

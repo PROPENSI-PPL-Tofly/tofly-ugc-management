@@ -11,6 +11,7 @@ import {
 } from "react";
 import { CONFIRMATION_MINUTES, type SensitiveAction } from "@/lib/admin-users-api";
 import { AdminCodePrompt } from "./admin-code-prompt";
+import { sessionChallenge } from "./code-challenge";
 
 interface Asking {
   action: SensitiveAction;
@@ -85,7 +86,7 @@ export function useAdminConfirmation() {
 
   const prompt = asking ? (
     <AdminCodePrompt
-      action={asking.action}
+      challenge={sessionChallenge(asking.action)}
       onConfirmed={confirmed}
       onCancel={() => {
         setAsking(null);
