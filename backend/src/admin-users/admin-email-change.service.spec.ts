@@ -837,3 +837,103 @@ describe('AdminEmailChangeService.confirm, an address taken meanwhile (OWASP A10
     );
   });
 });
+
+describe('AdminEmailChangeService.confirm, the notice to the old address (OWASP A09, A10:2025)', () => {
+  it('tells the old address, after the change is committed, who changed it and when', async () => {
+    const { tx, changes, sender, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    const [notice] = sender.send.mock.calls[0];
+    expect(notice).toMatchObject({
+      to: 'bimo@tofly.id',
+      senderName: 'Tofly',
+      subject: 'Email masuk Tofly kamu sudah diganti',
+    });
+    expect(notice.text).toContain('oleh Gunta');
+    // 03:00 UTC is 10.00 in Jakarta.
+    expect(notice.text).toContain('2 Desember 2026 pukul 10.00 WIB');
+    expect(notice.text).toContain('segera hubungi tim Tofly');
+    expect(sender.send.mock.invocationCallOrder[0]).toBeGreaterThan(
+      tx.app_sessions.deleteMany.mock.invocationCallOrder[0],
+    );
+  });
+
+  // The old address may no longer belong to the person, so the notice says that something
+  // changed and nothing that would help anyone take the account.
+  it('never carries the code, its hash or the new address', async () => {
+    const { changes, sender, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    const sent = JSON.stringify(sender.send.mock.calls);
+    expect(sent).not.toContain(CODE);
+    expect(sent).not.toContain(liveChange().code_hash);
+    expect(sent).not.toContain(NEW_EMAIL);
+  });
+
+  it('names a Super Admin with no name only by role, never by their address', async () => {
+    const nameless = USERS.map((row) =>
+      row.id === ACTOR ? { ...row, name: null } : row,
+    );
+    const { changes, sender, service } = setup({ users: nameless });
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    const [notice] = sender.send.mock.calls[0];
+    expect(notice.text).toContain('oleh Super Admin');
+    expect(notice.text).not.toContain('gunta@tofly.id');
+  });
+
+  it('tells a Super Admin who changed their own email that they did it themselves', async () => {
+    const { changes, sender, service } = setup();
+    changes.findFirst.mockResolvedValue(
+      liveChange({
+        target_id: ACTOR,
+        old_email: 'gunta@tofly.id',
+        new_email: 'gunta.baru@tofly.id',
+        code_hash: hash(
+          emailChangeSubject(ACTOR, ACTOR, 'gunta.baru@tofly.id'),
+          CODE,
+        ),
+      }),
+    );
+
+    await service.confirm(ACTOR, ACTOR, 'change-1', CODE);
+
+    const [notice] = sender.send.mock.calls[0];
+    expect(notice.to).toBe('gunta@tofly.id');
+    expect(notice.text).toContain('oleh kamu sendiri');
+  });
+
+  it('sends nothing when the change is refused', async () => {
+    const { changes, sender, service } = setup({
+      users: USERS.map((row) =>
+        row.id === ADMIN ? { ...row, email: 'bimo.lain@tofly.id' } : row,
+      ),
+    });
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await refusal(service.confirm(ACTOR, ADMIN, 'change-1', CODE));
+
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  // The email layer logs a failed send; the change is already committed, so it stays made and is
+  // answered as made.
+  it('keeps the change made, and answers it as made, when the notice cannot be sent', async () => {
+    const { tx, changes, sender, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+    sender.send.mockRejectedValue(new Error('smtp down'));
+
+    const answer = await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    expect(answer.admin.email).toBe(NEW_EMAIL);
+    expect(tx.users.update).toHaveBeenCalledTimes(1);
+  });
+});
