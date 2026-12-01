@@ -165,3 +165,15 @@ describe("Ganti Email Admin, the code", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 });
+
+describe("Ganti Email Admin sent with Enter", () => {
+  it("stays on the address while it cannot be the new one", () => {
+    renderFlow();
+    typeEmail("bimo");
+
+    fireEvent.submit(screen.getByLabelText(/Email baru/).closest("form")!);
+
+    expect(screen.getByRole("dialog", { name: "Ganti Email Admin" })).toBeInTheDocument();
+    expect(screen.queryByText("Email Lama")).toBeNull();
+  });
+});
