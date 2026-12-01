@@ -256,6 +256,8 @@ model users {
   creators               creators?
   app_sessions           app_sessions[]
   admin_confirmation_codes admin_confirmation_codes[]
+  admin_email_changes_made admin_email_changes[] @relation("admin_email_changes_actor")
+  admin_email_changes_got  admin_email_changes[] @relation("admin_email_changes_target")
   revision_note_images   revision_note_images[]
   content_events         content_events[]
   content_links          content_links[]
@@ -548,6 +550,26 @@ model admin_confirmation_codes {
   users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id, created_at(sort: Desc)], map: "admin_confirmation_codes_user_created_idx")
+}
+
+/// SCRUM-330: one requested Admin login email change and the code that approves it; HMAC only,
+/// bound to the actor, the target and the new address.
+model admin_email_changes {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actor_id   String    @db.Uuid
+  target_id  String    @db.Uuid
+  old_email  String    @db.Citext
+  new_email  String    @db.Citext
+  code_hash  String    @db.Char(64)
+  expires_at DateTime  @db.Timestamptz(6)
+  attempts   Int       @default(0)
+  used_at    DateTime? @db.Timestamptz(6)
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  actor      users     @relation("admin_email_changes_actor", fields: [actor_id], references: [id], onDelete: Cascade)
+  target     users     @relation("admin_email_changes_target", fields: [target_id], references: [id], onDelete: Cascade)
+
+  @@index([actor_id, created_at(sort: Desc)], map: "admin_email_changes_actor_created_idx")
+  @@index([target_id], map: "admin_email_changes_target_idx")
 }
 
 /// Every code request let through by the hourly limit (PBI-39 AC 5), sent or not; about an hour of rows.
