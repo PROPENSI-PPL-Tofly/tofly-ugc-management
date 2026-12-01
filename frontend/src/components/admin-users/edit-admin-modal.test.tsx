@@ -69,3 +69,47 @@ describe("Ubah Admin", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe("Ubah Admin sent when it cannot be saved", () => {
+  it("sends nothing for a form that is not valid", () => {
+    const { onSubmit } = renderModal({ user: adminUser({ name: "" }) });
+
+    fireEvent.submit(document.querySelector("form")!);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("Ubah Admin refused by the backend", () => {
+  it("shows the refusal above the form", () => {
+    renderModal({ formError: "Admin gagal disimpan. Coba lagi." });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Admin gagal disimpan. Coba lagi.",
+    );
+  });
+});
+
+// SCRUM-330: the login email changes in its own flow, never in this form's save. A Super Admin may
+// change a regular Admin's email and their own, never another Super Admin's.
+describe("Ubah Admin, the way to Ganti Email", () => {
+  it.each([
+    ["a regular Admin", adminUser({ role: "admin" })],
+    ["the Super Admin themselves", adminUser({ role: "super_admin", isSelf: true })],
+  ])("shows the email with Ganti Email for %s", (_, user) => {
+    const onChangeEmail = vi.fn();
+    renderModal({ user, onChangeEmail });
+
+    expect(screen.getByText(user.email, { selector: "dd" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ganti Email" }));
+
+    expect(onChangeEmail).toHaveBeenCalled();
+  });
+
+  it("keeps another Super Admin's email locked, and says why", () => {
+    renderModal({ user: adminUser({ role: "super_admin" }), onChangeEmail: vi.fn() });
+
+    expect(screen.queryByRole("button", { name: "Ganti Email" })).toBeNull();
+    expect(screen.getByText("Email Super Admin lain tidak bisa diubah.")).toBeInTheDocument();
+  });
+});

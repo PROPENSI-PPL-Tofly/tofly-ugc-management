@@ -2,10 +2,12 @@ import { apiFetch } from "./api-client";
 import {
   CODE_MINUTES,
   CONFIRMATION_MINUTES,
+  confirmEmailChange,
   createAdmin,
   deactivateAdmin,
   reactivateAdmin,
   requestConfirmation,
+  requestEmailChange,
   updateAdmin,
   verifyConfirmation,
 } from "./admin-users-api";
@@ -287,5 +289,133 @@ describe("the api's edge answers", () => {
     answers(500, { code: "CONFIRMATION_WRONG" });
 
     await expect(verifyConfirmation("000000")).resolves.toEqual({ kind: "failed" });
+  });
+});
+
+describe("a code request the mail server refused", () => {
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset();
+  });
+
+  it("says the code was not sent when the backend could not send it", async () => {
+    answers(503, { code: "CONFIRMATION_NOT_SENT" });
+
+    await expect(requestConfirmation()).resolves.toEqual({
+      kind: "failed",
+      message: "Kode gagal dikirim. Coba lagi.",
+    });
+  });
+});
+
+// SCRUM-330: "Ganti Email". The code goes to the signed-in Super Admin; the change id it answers
+// names the one change that code can approve.
+describe("asking for an email-change code", () => {
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset();
+  });
+
+  it("posts the new address to the admin's email-change route", async () => {
+    answers(200, { changeId: "change-1", validMinutes: 10 });
+
+    await expect(requestEmailChange("u 1", " bimo.baru@tofly.id ")).resolves.toEqual({
+      kind: "sent",
+      changeId: "change-1",
+      validMinutes: 10,
+      message: "Kode dikirim ke email kamu.",
+    });
+    expect(sent()).toEqual({
+      path: "/api/admin-users/u%201/email-change",
+      method: "POST",
+      body: { email: "bimo.baru@tofly.id" },
+    });
+  });
+
+  it("falls back to ten minutes when the answer names no lifetime", async () => {
+    answers(200, { changeId: "change-1" });
+
+    await expect(requestEmailChange("u1", "b@tofly.id")).resolves.toMatchObject({
+      kind: "sent",
+      validMinutes: CODE_MINUTES,
+    });
+  });
+
+  it("says to wait when asked too often", async () => {
+    answers(429, { retryAfterMinutes: 12 });
+
+    await expect(requestEmailChange("u1", "b@tofly.id")).resolves.toEqual({
+      kind: "limited",
+      message: "Terlalu sering meminta kode. Coba lagi dalam 12 menit.",
+    });
+  });
+
+  it.each([
+    ["a taken address", 422, { errors: { email: "Email sudah dipakai" } }, "Email sudah dipakai"],
+    [
+      "another Super Admin",
+      403,
+      { code: "EMAIL_CHANGE_FORBIDDEN", message: "Email Super Admin lain tidak bisa diubah." },
+      "Email Super Admin lain tidak bisa diubah.",
+    ],
+    ["a code that could not be sent", 503, { code: "CONFIRMATION_NOT_SENT" }, "Kode gagal dikirim. Coba lagi."],
+    ["an answer with no id", 200, {}, "Kode gagal dikirim. Coba lagi."],
+  ])("shows the reason for %s and sends no code", async (_, status, body, message) => {
+    answers(status, body);
+
+    await expect(requestEmailChange("u1", "b@tofly.id")).resolves.toEqual({
+      kind: "failed",
+      message,
+    });
+  });
+});
+
+describe("confirming an email change", () => {
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset();
+  });
+
+  it("posts the six digits to that change and says whether the caller was signed out", async () => {
+    answers(200, { admin: { id: "u1" }, signedOut: true });
+
+    await expect(confirmEmailChange("u1", "change 1", "482193")).resolves.toEqual({
+      kind: "confirmed",
+      value: { signedOut: true },
+    });
+    expect(sent()).toEqual({
+      path: "/api/admin-users/u1/email-change/change%201/confirm",
+      method: "POST",
+      body: { code: "482193" },
+    });
+  });
+
+  it("reads anything but a plain true as still signed in", async () => {
+    answers(200, { admin: { id: "u1" } });
+
+    await expect(confirmEmailChange("u1", "c1", "482193")).resolves.toEqual({
+      kind: "confirmed",
+      value: { signedOut: false },
+    });
+  });
+
+  it.each([
+    ["a wrong code", 422, { code: "CONFIRMATION_WRONG", attemptsLeft: 3 }, { kind: "wrong", attemptsLeft: 3 }],
+    ["a wrong code with no count", 422, { code: "CONFIRMATION_WRONG" }, { kind: "wrong" }],
+    ["a dead code", 422, { code: "CONFIRMATION_EXPIRED" }, { kind: "expired" }],
+    [
+      "an address taken meanwhile",
+      422,
+      { errors: { email: "Email sudah dipakai" } },
+      { kind: "refused", message: "Email sudah dipakai" },
+    ],
+    [
+      "an email moved meanwhile",
+      409,
+      { code: "EMAIL_CHANGE_STALE", message: "Email admin sudah diubah. Mulai lagi." },
+      { kind: "refused", message: "Email admin sudah diubah. Mulai lagi." },
+    ],
+    ["a server error", 500, { message: "boom" }, { kind: "failed" }],
+  ])("reads %s", async (_, status, body, outcome) => {
+    answers(status, body);
+
+    await expect(confirmEmailChange("u1", "c1", "482193")).resolves.toEqual(outcome);
   });
 });

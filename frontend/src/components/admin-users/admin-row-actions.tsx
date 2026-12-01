@@ -21,6 +21,7 @@ import {
   type AdminSaveOutcome,
 } from "@/lib/admin-users-api";
 import { ADMIN_CELL } from "./admin-table-classes";
+import { ChangeAdminEmail, EMAIL_CHANGED_LOGIN } from "./change-admin-email";
 import { EditAdminModal } from "./edit-admin-modal";
 import type { WithConfirmation } from "./use-admin-confirmation";
 
@@ -42,6 +43,7 @@ export function AdminRowActions({
 }) {
   const [editing, setEditing] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
+  const [changingEmail, setChangingEmail] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<AdminFailure | null>(null);
 
@@ -153,6 +155,27 @@ export function AdminRowActions({
           saving={saving}
           serverErrors={failure?.errors ?? NO_ADMIN_ERRORS}
           formError={formLine(failure)}
+          onChangeEmail={() => {
+            setEditing(false);
+            setChangingEmail(true);
+          }}
+        />
+      ) : null}
+
+      {changingEmail ? (
+        <ChangeAdminEmail
+          user={user}
+          onClose={() => setChangingEmail(false)}
+          onDone={(signedOut) => {
+            // Their own sessions ended with the change, this one too: a refresh would come back
+            // 401 and read as an expired session, so the page goes straight to sign in.
+            if (signedOut) {
+              window.location.assign(EMAIL_CHANGED_LOGIN);
+              return;
+            }
+            setChangingEmail(false);
+            onChanged(`Email admin diubah. Sesi ${adminUserDisplayName(user)} diakhiri.`);
+          }}
         />
       ) : null}
 

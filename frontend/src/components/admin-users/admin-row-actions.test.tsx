@@ -3,6 +3,28 @@ import { deactivateAdmin, reactivateAdmin, updateAdmin } from "@/lib/admin-users
 import { adminUser } from "./admin.fixture";
 import { AdminRowActions } from "./admin-row-actions";
 
+// SCRUM-330: the flow itself is tested in change-admin-email.test.tsx; here it only reports how it
+// ended, so the row's handling of each ending is what is under test.
+vi.mock("./change-admin-email", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./change-admin-email")>();
+  return {
+    ...actual,
+    ChangeAdminEmail: ({
+      onDone,
+      onClose,
+    }: {
+      onDone: (signedOut: boolean) => void;
+      onClose: () => void;
+    }) => (
+      <div role="dialog" aria-label="Ganti Email Admin">
+        <button onClick={() => onDone(false)}>selesai untuk admin lain</button>
+        <button onClick={() => onDone(true)}>selesai untuk diri sendiri</button>
+        <button onClick={onClose}>tutup</button>
+      </div>
+    ),
+  };
+});
+
 vi.mock("@/lib/admin-users-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/admin-users-api")>();
   return {
@@ -211,5 +233,85 @@ describe("the Pengguna Admin row actions", () => {
 
     expect(await screen.findByRole("button", { name: "Simpan" })).toBeEnabled();
     expect(reactivateAdmin).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Pengguna Admin row actions, closed without a change", () => {
+  it("closes Ubah Admin on Batal", () => {
+    renderActions();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Batal" }),
+    );
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("closes the deactivation question on Batal, deactivating no one", () => {
+    renderActions();
+
+    fireEvent.click(screen.getByRole("button", { name: "Nonaktifkan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Batal" }));
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(deactivateAdmin).not.toHaveBeenCalled();
+  });
+});
+
+describe("the Pengguna Admin row actions, Ganti Email", () => {
+  const assign = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal("location", { ...window.location, assign });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    assign.mockReset();
+  });
+
+  function openFlow(user = adminUser({ id: "u1", name: "Bimo Saputra" })) {
+    const result = renderActions(user);
+    fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ganti Email" }));
+    return result;
+  }
+
+  it("leaves Ubah Admin for the Ganti Email flow", () => {
+    openFlow();
+
+    expect(screen.getByRole("dialog", { name: "Ganti Email Admin" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Ubah Admin" })).toBeNull();
+  });
+
+  it("says another Admin's sessions ended and lets the list refresh", () => {
+    const { onChanged } = openFlow();
+
+    fireEvent.click(screen.getByRole("button", { name: "selesai untuk admin lain" }));
+
+    expect(onChanged).toHaveBeenCalledWith("Email admin diubah. Sesi Bimo Saputra diakhiri.");
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // The session is gone: a refresh would come back 401 and read as an expired session, so the
+  // page goes straight to sign in, saying why.
+  it("sends a Super Admin who changed their own email to sign in again, without a refresh", () => {
+    const { onChanged } = openFlow(adminUser({ id: "me", role: "super_admin", isSelf: true }));
+
+    fireEvent.click(screen.getByRole("button", { name: "selesai untuk diri sendiri" }));
+
+    expect(assign).toHaveBeenCalledWith("/login?error=email_changed");
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("closes the flow, changing nothing", () => {
+    const { onChanged } = openFlow();
+
+    fireEvent.click(screen.getByRole("button", { name: "tutup" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onChanged).not.toHaveBeenCalled();
   });
 });
