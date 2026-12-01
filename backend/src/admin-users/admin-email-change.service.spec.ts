@@ -157,3 +157,38 @@ describe('AdminEmailChangeService.request', () => {
     });
   });
 });
+
+describe('AdminEmailChangeService.request, the new address (OWASP A06:2025)', () => {
+  it('refuses the address the account already has, before a code is made', async () => {
+    const { changes, sender, service } = setup();
+
+    const error = await refusal(service.request(ACTOR, ADMIN, 'bimo@tofly.id'));
+
+    expect(error.getStatus()).toBe(422);
+    expect(error.getResponse()).toEqual({
+      message: 'Data admin tidak valid',
+      errors: { email: 'Email baru sama dengan email sekarang' },
+    });
+    expect(changes.create).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  // One address, one account: a Super Admin's, a creator's or a deactivated Admin's too.
+  it.each([
+    ['another Super Admin', 'rina@tofly.id'],
+    ['a creator', 'kreator@tofly.id'],
+    ['a deactivated Admin', 'sari@tofly.id'],
+  ])('refuses the address of %s, before a code is made', async (_, taken) => {
+    const { changes, sender, service } = setup();
+
+    const error = await refusal(service.request(ACTOR, ADMIN, taken));
+
+    expect(error.getStatus()).toBe(422);
+    expect(error.getResponse()).toEqual({
+      message: 'Data admin tidak valid',
+      errors: { email: 'Email sudah dipakai' },
+    });
+    expect(changes.create).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+});
