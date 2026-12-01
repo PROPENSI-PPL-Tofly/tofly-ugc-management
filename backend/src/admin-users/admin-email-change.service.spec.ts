@@ -272,3 +272,49 @@ describe('AdminEmailChangeService.request, the code (OWASP A04, A07:2025)', () =
     expect(sender.send).not.toHaveBeenCalled();
   });
 });
+
+describe('AdminEmailChangeService.request, five an hour (OWASP A06:2025)', () => {
+  const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
+
+  it('refuses a sixth request within the hour, saying how long to wait', async () => {
+    const { changes, sender, service } = setup();
+    changes.count.mockResolvedValue(5);
+    changes.findFirst.mockResolvedValue({ created_at: minutes(-20) });
+
+    const error = await refusal(service.request(ACTOR, ADMIN, NEW_EMAIL));
+
+    expect(error.getStatus()).toBe(429);
+    expect(error.getResponse()).toEqual({
+      code: 'CONFIRMATION_LIMITED',
+      message: 'Terlalu banyak permintaan. Coba lagi dalam 40 menit.',
+      retryAfterMinutes: 40,
+    });
+    expect(changes.count).toHaveBeenCalledWith({
+      where: { actor_id: ACTOR, created_at: { gt: minutes(-60) } },
+    });
+    expect(changes.create).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it('lets the fifth through', async () => {
+    const { changes, service } = setup();
+    changes.count.mockResolvedValue(4);
+
+    await service.request(ACTOR, ADMIN, NEW_EMAIL);
+
+    expect(changes.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts and stores under a lock per Super Admin, so two at once cannot both take the last', async () => {
+    const { tx, changes, service } = setup();
+
+    await service.request(ACTOR, ADMIN, NEW_EMAIL);
+
+    const [strings, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
+    expect(strings.join('?')).toContain('pg_advisory_xact_lock');
+    expect(key).toBe(`email-change:${ACTOR}`);
+    const locked = tx.$executeRaw.mock.invocationCallOrder[0];
+    expect(locked).toBeLessThan(changes.count.mock.invocationCallOrder[0]);
+    expect(locked).toBeLessThan(changes.create.mock.invocationCallOrder[0]);
+  });
+});
