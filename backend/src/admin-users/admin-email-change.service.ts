@@ -9,15 +9,26 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { AuditLogger } from '../audit/audit-logger.js';
+import { CODE_LIFETIME_MINUTES } from '../auth/email/code-request.service.js';
 import { generateLoginCode } from '../auth/email/login-code-generator.js';
 import type { LoginCodeHasher } from '../auth/email/login-code-hash.js';
 import type { AdminRole } from '../auth/google/ports.js';
+import { unauthenticated } from '../auth/creator-request.js';
 import type { EmailSender } from '../email/email-sender.js';
-import { adminNotFound, emailTaken } from './admin-users.service.js';
+import { emailChangeCodeEmail } from './admin-email-change-emails.js';
+import {
+  adminLabelOf,
+  adminNotFound,
+  emailTaken,
+} from './admin-users.service.js';
+import { emailChangeSubject } from './confirmation-subjects.js';
+
+const MINUTE_MS = 60_000;
 
 /** What the rules need to know about the account whose email would change. */
 export interface EmailChangeTarget {
   id: string;
+  name: string | null;
   email: string;
   is_admin: boolean;
   admin_role: AdminRole | null;
@@ -27,16 +38,26 @@ export interface EmailChangeUsers {
   findUnique(args: object): Promise<unknown>;
 }
 
+export interface EmailChangeRows {
+  create(args: object): Promise<{ id: string }>;
+}
+
 export interface EmailChangeClient {
   users: EmailChangeUsers;
+  admin_email_changes: EmailChangeRows;
 }
 
 const TARGET_SELECT = {
   id: true,
+  name: true,
   email: true,
   is_admin: true,
   admin_role: true,
 } as const;
+
+function addMinutes(moment: Date, minutes: number): Date {
+  return new Date(moment.getTime() + minutes * MINUTE_MS);
+}
 
 /**
  * The rule, asked when the code is requested and again under the row locks when it is entered: a
@@ -74,12 +95,23 @@ export class AdminEmailChangeService {
     private readonly code: () => string = generateLoginCode,
   ) {}
 
-  /** Asks for the code that approves changing the target's login email to `newEmail`. */
+  /**
+   * Emails the code that approves changing the target's login email to `newEmail`, to the Super
+   * Admin's own current address: never to the new address, whose owner has proven nothing
+   * (OWASP A07:2025). Only an HMAC bound to this actor, this target and this address is kept, so
+   * the code can approve no other change (OWASP A04:2025).
+   */
   async request(
     actorId: string,
     targetId: string,
     newEmail: string,
-  ): Promise<void> {
+  ): Promise<{ changeId: string; validMinutes: number }> {
+    const actor = (await this.prisma.users.findUnique({
+      where: { id: actorId },
+      select: { email: true },
+    })) as { email: string } | null;
+    if (!actor) throw unauthenticated();
+
     const target = (await this.prisma.users.findUnique({
       where: { id: targetId },
       select: TARGET_SELECT,
@@ -96,5 +128,30 @@ export class AdminEmailChangeService {
     ) {
       throw emailTaken();
     }
+
+    const now = this.now();
+    const code = this.code();
+    const stored = await this.prisma.admin_email_changes.create({
+      data: {
+        actor_id: actorId,
+        target_id: targetId,
+        old_email: target.email,
+        new_email: newEmail,
+        code_hash: this.hash(
+          emailChangeSubject(actorId, targetId, newEmail),
+          code,
+        ),
+        created_at: now,
+        expires_at: addMinutes(now, CODE_LIFETIME_MINUTES),
+      },
+      select: { id: true },
+    });
+
+    const whose =
+      targetId === actorId ? 'akunmu sendiri' : adminLabelOf(target);
+    await this.sender.send(
+      emailChangeCodeEmail(actor.email, code, { whose, newEmail }),
+    );
+    return { changeId: stored.id, validMinutes: CODE_LIFETIME_MINUTES };
   }
 }
