@@ -6,3 +6,16 @@
 export function confirmSubject(userId: string): string {
   return `confirm:${userId}`;
 }
+
+/**
+ * An Admin login email change (SCRUM-330): the code is bound to who asked, whose email changes and
+ * the exact new address, so it approves that one change and no other. Both ids are UUIDs and an
+ * address never holds a colon, so no two changes can read as the same subject.
+ */
+export function emailChangeSubject(
+  actorId: string,
+  targetId: string,
+  newEmail: string,
+): string {
+  return `email-change:${actorId}:${targetId}:${newEmail}`;
+}
