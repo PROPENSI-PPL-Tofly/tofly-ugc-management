@@ -344,3 +344,24 @@ describe('AdminEmailChangeService.request, only the newest code (OWASP A06:2025)
     expect(changes.updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe('AdminEmailChangeService.request, a code that could not be sent (OWASP A10:2025)', () => {
+  it('burns the code nobody received and answers 503, changing nothing', async () => {
+    const { prisma, changes, sender, service } = setup();
+    sender.send.mockRejectedValue(new Error('smtp down'));
+
+    const error = await refusal(service.request(ACTOR, ADMIN, NEW_EMAIL));
+
+    expect(error.getStatus()).toBe(503);
+    expect(error.getResponse()).toEqual({
+      code: 'CONFIRMATION_NOT_SENT',
+      message: 'Kode gagal dikirim. Coba lagi.',
+    });
+    // Marked used, not deleted, so an unsent code still counts toward five an hour.
+    expect(changes.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'change-1' },
+      data: { used_at: NOW },
+    });
+    expect(Object.keys(prisma.users)).toEqual(['findUnique']);
+  });
+});
