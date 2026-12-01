@@ -318,3 +318,29 @@ describe('AdminEmailChangeService.request, five an hour (OWASP A06:2025)', () =>
     expect(locked).toBeLessThan(changes.create.mock.invocationCallOrder[0]);
   });
 });
+
+describe('AdminEmailChangeService.request, only the newest code (OWASP A06:2025)', () => {
+  it('retires every older code of the same Super Admin before storing the new one', async () => {
+    const { changes, service } = setup();
+
+    await service.request(ACTOR, ADMIN, NEW_EMAIL);
+
+    expect(changes.updateMany).toHaveBeenCalledWith({
+      where: { actor_id: ACTOR, used_at: null },
+      data: { used_at: NOW },
+    });
+    expect(changes.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      changes.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('retires nothing when the request is refused', async () => {
+    const { changes, service } = setup();
+    changes.count.mockResolvedValue(5);
+    changes.findFirst.mockResolvedValue({ created_at: NOW });
+
+    await refusal(service.request(ACTOR, ADMIN, NEW_EMAIL));
+
+    expect(changes.updateMany).not.toHaveBeenCalled();
+  });
+});
