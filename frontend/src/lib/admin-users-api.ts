@@ -146,6 +146,13 @@ interface ConfirmationBody {
   retryAfterMinutes?: unknown;
 }
 
+/** How long to wait before asking again, when the backend said. */
+function limitedMessage(minutes: unknown): string {
+  return Number.isInteger(minutes) && Number(minutes) > 0
+    ? `Terlalu sering meminta kode. Coba lagi dalam ${String(minutes)} menit.`
+    : "Terlalu sering meminta kode. Coba lagi nanti.";
+}
+
 /** Asks the backend to email a code to the signed-in Super Admin. */
 export async function requestConfirmation(): Promise<ConfirmationRequest> {
   const response = await send("/api/admin-users/confirmation", "POST");
@@ -164,14 +171,7 @@ export async function requestConfirmation(): Promise<ConfirmationRequest> {
   }
 
   if (response.status === 429) {
-    const minutes = body?.retryAfterMinutes;
-    return {
-      kind: "limited",
-      message:
-        Number.isInteger(minutes) && Number(minutes) > 0
-          ? `Terlalu sering meminta kode. Coba lagi dalam ${String(minutes)} menit.`
-          : "Terlalu sering meminta kode. Coba lagi nanti.",
-    };
+    return { kind: "limited", message: limitedMessage(body?.retryAfterMinutes) };
   }
 
   return { kind: "failed", message: "Kode gagal dikirim. Coba lagi." };
@@ -200,4 +200,93 @@ export async function verifyConfirmation(code: string): Promise<ConfirmationVeri
   }
 
   return { kind: "failed" };
+}
+
+// SCRUM-330: "Ganti Email". The code goes to the signed-in Super Admin and approves one change
+// only, so the request answers that change's id and the confirm names it.
+
+export type EmailChangeRequest =
+  | { kind: "sent"; changeId: string; message: string; validMinutes: number }
+  | { kind: "limited"; message: string }
+  | { kind: "failed"; message: string };
+
+export type EmailChangeVerify =
+  | { kind: "confirmed"; value: { signedOut: boolean } }
+  | { kind: "wrong"; attemptsLeft?: number }
+  | { kind: "expired" }
+  | { kind: "refused"; message: string }
+  | { kind: "failed" };
+
+interface EmailChangeBody extends ConfirmationBody {
+  changeId?: unknown;
+  signedOut?: unknown;
+  message?: unknown;
+  errors?: { email?: unknown } | null;
+}
+
+const NOT_SENT = "Kode gagal dikirim. Coba lagi.";
+
+/** The backend's own words for a refusal it explained: the address first, then the message. */
+function reasonOf(body: EmailChangeBody | null): string | null {
+  if (typeof body?.errors?.email === "string") {
+    return body.errors.email;
+  }
+  return typeof body?.message === "string" ? body.message : null;
+}
+
+/** Asks for the code that approves changing this admin's login email to `email`. */
+export async function requestEmailChange(id: string, email: string): Promise<EmailChangeRequest> {
+  const response = await send(adminPath(id, "/email-change"), "POST", { email: email.trim() });
+  const body = (await readBody(response)) as EmailChangeBody | null;
+
+  if (response.ok && typeof body?.changeId === "string") {
+    const minutes = body.validMinutes;
+    return {
+      kind: "sent",
+      changeId: body.changeId,
+      message: "Kode dikirim ke email kamu.",
+      validMinutes:
+        typeof minutes === "number" && Number.isInteger(minutes) && minutes > 0
+          ? minutes
+          : CODE_MINUTES,
+    };
+  }
+
+  if (response.status === 429) {
+    return { kind: "limited", message: limitedMessage(body?.retryAfterMinutes) };
+  }
+
+  const reason = response.status < 500 ? reasonOf(body) : null;
+  return { kind: "failed", message: reason ?? NOT_SENT };
+}
+
+/** Checks the six digits against the one change they were sent for. */
+export async function confirmEmailChange(
+  id: string,
+  changeId: string,
+  code: string,
+): Promise<EmailChangeVerify> {
+  const response = await send(
+    adminPath(id, `/email-change/${encodeURIComponent(changeId)}/confirm`),
+    "POST",
+    { code },
+  );
+  const body = (await readBody(response)) as EmailChangeBody | null;
+
+  if (response.ok) {
+    return { kind: "confirmed", value: { signedOut: body?.signedOut === true } };
+  }
+
+  if (response.status === 422 && body?.code === "CONFIRMATION_WRONG") {
+    return Number.isInteger(body.attemptsLeft)
+      ? { kind: "wrong", attemptsLeft: Number(body.attemptsLeft) }
+      : { kind: "wrong" };
+  }
+
+  if (response.status === 422 && body?.code === "CONFIRMATION_EXPIRED") {
+    return { kind: "expired" };
+  }
+
+  const reason = response.status < 500 ? reasonOf(body) : null;
+  return reason === null ? { kind: "failed" } : { kind: "refused", message: reason };
 }
