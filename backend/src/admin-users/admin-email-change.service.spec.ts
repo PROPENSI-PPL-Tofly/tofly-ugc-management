@@ -670,3 +670,37 @@ describe('AdminEmailChangeService.confirm, Log Aktivitas (OWASP A09:2025)', () =
     );
   });
 });
+
+describe('AdminEmailChangeService.confirm, one use (OWASP A06:2025)', () => {
+  it('claims the code first in the transaction, so only one submission goes on', async () => {
+    const { tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+
+    await service.confirm(ACTOR, ADMIN, 'change-1', CODE);
+
+    expect(changes.updateMany).toHaveBeenCalledWith({
+      where: { id: 'change-1', used_at: null },
+      data: { used_at: NOW },
+    });
+    expect(changes.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.audit_logs.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  // Two submissions of the right code both pass the comparison; the claim is a write only one of
+  // them can win, so the other finds the code taken and changes nothing.
+  it('changes nothing when another submission claimed the code first', async () => {
+    const { tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+    changes.updateMany.mockResolvedValue({ count: 0 });
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', CODE),
+    );
+
+    expect(error.getResponse()).toEqual(EXPIRED);
+    expect(tx.users.update).not.toHaveBeenCalled();
+    expect(tx.audit_logs.create).not.toHaveBeenCalled();
+    expect(tx.app_sessions.deleteMany).not.toHaveBeenCalled();
+  });
+});
