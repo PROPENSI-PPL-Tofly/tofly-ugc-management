@@ -365,3 +365,26 @@ describe('AdminEmailChangeService.request, a code that could not be sent (OWASP 
     expect(Object.keys(prisma.users)).toEqual(['findUnique']);
   });
 });
+
+describe('AdminEmailChangeService as the app builds it', () => {
+  // The app passes only the database, the sender and the hasher: the real clock, the login code
+  // generator and its own AuditLogger fill the rest.
+  it('dates a code from the real clock and makes six random digits by default', async () => {
+    const { prisma, changes, sender } = setup();
+    const service = new AdminEmailChangeService(prisma as never, sender, hash);
+    const before = Date.now();
+
+    await service.request(ACTOR, ADMIN, NEW_EMAIL);
+
+    const [{ data }] = changes.create.mock.calls[0] as [
+      { data: { expires_at: Date } },
+    ];
+    expect(data.expires_at.getTime()).toBeGreaterThanOrEqual(
+      before + 10 * 60_000,
+    );
+    expect(data.expires_at.getTime()).toBeLessThanOrEqual(
+      Date.now() + 10 * 60_000,
+    );
+    expect(sender.send.mock.calls[0][0].text).toMatch(/: \d{6}\n/);
+  });
+});
