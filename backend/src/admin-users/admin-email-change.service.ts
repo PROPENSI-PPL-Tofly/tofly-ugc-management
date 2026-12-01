@@ -8,6 +8,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { AuditLogger } from '../audit/audit-logger.js';
@@ -200,9 +201,22 @@ export class AdminEmailChangeService {
 
     const whose =
       targetId === actorId ? 'akunmu sendiri' : adminLabelOf(target);
-    await this.sender.send(
-      emailChangeCodeEmail(actor.email, code, { whose, newEmail }),
-    );
+    try {
+      await this.sender.send(
+        emailChangeCodeEmail(actor.email, code, { whose, newEmail }),
+      );
+    } catch {
+      // The email layer has logged the failure; a code nobody received must not stay live. It is
+      // marked used, not deleted, so the request still counts toward five an hour, sent or not.
+      await this.prisma.admin_email_changes.updateMany({
+        where: { id: stored.id },
+        data: { used_at: now },
+      });
+      throw new ServiceUnavailableException({
+        code: 'CONFIRMATION_NOT_SENT',
+        message: 'Kode gagal dikirim. Coba lagi.',
+      });
+    }
     return { changeId: stored.id, validMinutes: CODE_LIFETIME_MINUTES };
   }
 }
