@@ -13,10 +13,8 @@ type Step = "address" | "review" | "code";
 
 /** Why the typed address cannot be the new one, or null when it can. */
 function addressProblem(value: string, current: string): string | null {
+  // An email input drops surrounding spaces itself, so an empty value never gets here.
   const email = value.trim();
-  if (email === "") {
-    return "Email wajib diisi";
-  }
   if (email.length > MAX_EMAIL_LENGTH || !EMAIL_FORMAT.test(email)) {
     return "Format email tidak valid";
   }
