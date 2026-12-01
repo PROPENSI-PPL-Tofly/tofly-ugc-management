@@ -11,6 +11,17 @@ import { emailChangeChallenge } from "./code-challenge";
 
 type Step = "address" | "review" | "code";
 
+/** Where a Super Admin who changed their own email signs in again (lib/login-errors.ts). */
+export const EMAIL_CHANGED_LOGIN = "/login?error=email_changed";
+
+/**
+ * A regular Admin's email, active or not, or the Super Admin's own; never another Super Admin's,
+ * whose agreement the code cannot prove. The backend decides; this only shows the way in.
+ */
+export function canChangeEmail(user: AdminUser): boolean {
+  return user.isSelf === true || user.role === "admin";
+}
+
 /** Why the typed address cannot be the new one, or null when it can. */
 function addressProblem(value: string, current: string): string | null {
   // An email input drops surrounding spaces itself, so an empty value never gets here.
