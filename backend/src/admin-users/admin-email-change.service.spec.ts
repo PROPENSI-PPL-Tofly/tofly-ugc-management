@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { AuditLogger } from '../audit/audit-logger.js';
 import { AdminEmailChangeService } from './admin-email-change.service.js';
+import { emailChangeSubject } from './confirmation-subjects.js';
 
 // SCRUM-330: a Super Admin changes the login email of a regular Admin, or their own, after a code
 // emailed to their own current address and bound to that one change. Never the email of another
@@ -189,6 +190,85 @@ describe('AdminEmailChangeService.request, the new address (OWASP A06:2025)', ()
       errors: { email: 'Email sudah dipakai' },
     });
     expect(changes.create).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminEmailChangeService.request, the code (OWASP A04, A07:2025)', () => {
+  const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
+
+  it('stores only an HMAC bound to actor, target and new address, for ten minutes', async () => {
+    const { changes, service } = setup();
+
+    await expect(service.request(ACTOR, ADMIN, NEW_EMAIL)).resolves.toEqual({
+      changeId: 'change-1',
+      validMinutes: 10,
+    });
+
+    expect(changes.create).toHaveBeenCalledWith({
+      data: {
+        actor_id: ACTOR,
+        target_id: ADMIN,
+        old_email: 'bimo@tofly.id',
+        new_email: NEW_EMAIL,
+        code_hash: hash(emailChangeSubject(ACTOR, ADMIN, NEW_EMAIL), CODE),
+        created_at: NOW,
+        expires_at: minutes(10),
+      },
+      select: { id: true },
+    });
+    expect(JSON.stringify(changes.create.mock.calls)).not.toContain(CODE);
+  });
+
+  it('emails the code to the Super Admin current address, naming the change it approves', async () => {
+    const { sender, service } = setup();
+
+    await service.request(ACTOR, ADMIN, NEW_EMAIL);
+
+    expect(sender.send).toHaveBeenCalledTimes(1);
+    const [message] = sender.send.mock.calls[0];
+    expect(message).toMatchObject({
+      to: 'gunta@tofly.id',
+      senderName: 'Tofly',
+      subject: 'Kode konfirmasi ganti email Tofly',
+    });
+    expect(message.text).toContain(CODE);
+    expect(message.text).toContain('Bimo');
+    expect(message.text).toContain(NEW_EMAIL);
+    expect(message.text).toContain('10 menit');
+  });
+
+  it('never sends the code to the new address, nor to the account being changed', async () => {
+    const { sender, service } = setup();
+
+    await service.request(ACTOR, ADMIN, NEW_EMAIL);
+
+    // The code proves who asked, so only the asker gets it: never the new address, whose owner
+    // has proven nothing, and never the account being changed.
+    const recipients = sender.send.mock.calls.map(([message]) => message.to);
+    expect(recipients).toEqual(['gunta@tofly.id']);
+    expect(recipients).not.toContain(NEW_EMAIL);
+    expect(recipients).not.toContain('bimo@tofly.id');
+  });
+
+  it('sends the code for a change of their own email to their current address', async () => {
+    const { sender, service } = setup();
+
+    await service.request(ACTOR, ACTOR, 'gunta.baru@tofly.id');
+
+    expect(sender.send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'gunta@tofly.id' }),
+    );
+  });
+
+  it('answers unauthenticated when the Super Admin account is gone', async () => {
+    const { sender, service } = setup({
+      users: USERS.filter((row) => row.id !== ACTOR),
+    });
+
+    const error = await refusal(service.request(ACTOR, ADMIN, NEW_EMAIL));
+
+    expect(error.getStatus()).toBe(401);
     expect(sender.send).not.toHaveBeenCalled();
   });
 });
