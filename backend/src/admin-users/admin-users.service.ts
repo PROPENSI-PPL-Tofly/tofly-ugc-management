@@ -85,7 +85,7 @@ export function adminNotFound(): NotFoundException {
   });
 }
 
-function emailTaken(): UnprocessableEntityException {
+export function emailTaken(): UnprocessableEntityException {
   return new UnprocessableEntityException({
     message: 'Data admin tidak valid',
     errors: { email: 'Email sudah dipakai' },

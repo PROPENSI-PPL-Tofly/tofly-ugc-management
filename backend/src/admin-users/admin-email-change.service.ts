@@ -3,13 +3,17 @@
 // that one change, so it is a dedicated challenge and not the 15-minute session confirmation that
 // covers role changes and deactivations (PBI-23).
 
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { AuditLogger } from '../audit/audit-logger.js';
 import { generateLoginCode } from '../auth/email/login-code-generator.js';
 import type { LoginCodeHasher } from '../auth/email/login-code-hash.js';
 import type { AdminRole } from '../auth/google/ports.js';
 import type { EmailSender } from '../email/email-sender.js';
-import { adminNotFound } from './admin-users.service.js';
+import { adminNotFound, emailTaken } from './admin-users.service.js';
 
 /** What the rules need to know about the account whose email would change. */
 export interface EmailChangeTarget {
@@ -52,6 +56,13 @@ export function assertEmailChangeable(
   }
 }
 
+function unchanged(): UnprocessableEntityException {
+  return new UnprocessableEntityException({
+    message: 'Data admin tidak valid',
+    errors: { email: 'Email baru sama dengan email sekarang' },
+  });
+}
+
 @Injectable()
 export class AdminEmailChangeService {
   constructor(
@@ -74,5 +85,16 @@ export class AdminEmailChangeService {
       select: TARGET_SELECT,
     })) as EmailChangeTarget | null;
     assertEmailChangeable(actorId, target);
+    // Both are asked again by the database when the change is applied; refusing here spares a
+    // code for a change that could never be made.
+    if (target.email === newEmail) throw unchanged();
+    if (
+      await this.prisma.users.findUnique({
+        where: { email: newEmail },
+        select: { id: true },
+      })
+    ) {
+      throw emailTaken();
+    }
   }
 }
