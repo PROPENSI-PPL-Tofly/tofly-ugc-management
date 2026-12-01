@@ -1,4 +1,5 @@
 import { HttpException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AuditLogger } from '../audit/audit-logger.js';
 import { AdminEmailChangeService } from './admin-email-change.service.js';
 import { ADMIN_USER_SELECT } from './admin-users.service.js';
@@ -796,5 +797,43 @@ describe('AdminEmailChangeService.confirm, asked again under the locks (OWASP A0
     });
     expect(tx.users.update).not.toHaveBeenCalled();
     expect(tx.audit_logs.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminEmailChangeService.confirm, an address taken meanwhile (OWASP A10:2025)', () => {
+  // The address was free when the code was requested; another account may have taken it before
+  // the code came back. The unique index refuses the update, and the whole transaction with it.
+  it('answers 422 "Email sudah dipakai" when the address was taken before confirming', async () => {
+    const { tx, changes, sender, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+    tx.users.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    );
+
+    const error = await refusal(
+      service.confirm(ACTOR, ADMIN, 'change-1', CODE),
+    );
+
+    expect(error.getStatus()).toBe(422);
+    expect(error.getResponse()).toEqual({
+      message: 'Data admin tidak valid',
+      errors: { email: 'Email sudah dipakai' },
+    });
+    expect(tx.app_sessions.deleteMany).not.toHaveBeenCalled();
+    expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  it('passes any other database failure on as it is', async () => {
+    const { tx, changes, service } = setup();
+    changes.findFirst.mockResolvedValue(liveChange());
+    const down = new Error('connection lost');
+    tx.users.update.mockRejectedValue(down);
+
+    await expect(service.confirm(ACTOR, ADMIN, 'change-1', CODE)).rejects.toBe(
+      down,
+    );
   });
 });
