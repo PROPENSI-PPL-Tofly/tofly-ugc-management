@@ -6,7 +6,9 @@
 
 import {
   CONFIRMATION_MINUTES,
+  confirmEmailChange,
   requestConfirmation,
+  requestEmailChange,
   verifyConfirmation,
   type ConfirmationRequest,
   type SensitiveAction,
@@ -17,6 +19,8 @@ export type ChallengeVerify<T> =
   | { kind: "confirmed"; value: T }
   | { kind: "wrong"; attemptsLeft?: number }
   | { kind: "expired" }
+  /** Refused for a reason the backend explained, such as an address taken meanwhile. */
+  | { kind: "refused"; message: string }
   | { kind: "failed" };
 
 export interface CodeChallenge<T> {
@@ -48,6 +52,36 @@ export function sessionChallenge(action: SensitiveAction): CodeChallenge<string>
       return outcome.kind === "confirmed"
         ? { kind: "confirmed", value: outcome.expiresAt }
         : outcome;
+    },
+  };
+}
+
+/**
+ * The SCRUM-330 email change: the code approves one change, so no window follows it, and it is
+ * checked against the change its last request made. A newer request makes the older code useless,
+ * as the backend does, so only the newest change id is kept.
+ */
+export function emailChangeChallenge(
+  adminId: string,
+  email: string,
+): CodeChallenge<{ signedOut: boolean }> {
+  let changeId: string | null = null;
+  return {
+    purpose: "Mengganti email login",
+    note: null,
+    async request() {
+      const outcome = await requestEmailChange(adminId, email);
+      if (outcome.kind !== "sent") {
+        return outcome;
+      }
+      changeId = outcome.changeId;
+      return { kind: "sent", message: outcome.message, validMinutes: outcome.validMinutes };
+    },
+    async verify(code) {
+      if (changeId === null) {
+        return { kind: "expired" };
+      }
+      return confirmEmailChange(adminId, changeId, code);
     },
   };
 }

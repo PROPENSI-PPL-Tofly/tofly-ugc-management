@@ -107,6 +107,8 @@ export function AdminCodePrompt<T>({
         );
       } else if (outcome.kind === "expired") {
         startOver(EXPIRED);
+      } else if (outcome.kind === "refused") {
+        setProblem(outcome.message);
       } else {
         setProblem(CHECK_FAILED);
       }
