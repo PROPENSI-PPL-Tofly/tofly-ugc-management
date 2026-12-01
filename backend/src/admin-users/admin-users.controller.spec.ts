@@ -251,6 +251,8 @@ describe('AdminUsersController', () => {
 // whose email may change, so the routes only hand it who asks, whose email and the checked body.
 describe('AdminUsersController, Ganti Email (OWASP A01:2025)', () => {
   const CHANGE = '6d2c1b0a-9f8e-4d7c-b6a5-4433221100ff';
+  // Used only after a change of their own email; these confirm other Admins.
+  const response = { clearCookie: vi.fn() } as unknown as Response;
 
   it('asks for a code with the signed-in Super Admin, the target and the checked address, answering 200', async () => {
     const { emailChange, controller } = setup();
@@ -292,6 +294,7 @@ describe('AdminUsersController, Ganti Email (OWASP A01:2025)', () => {
       CHANGE,
       { code: ' 482193 ' },
       SIGNED_IN,
+      response,
     );
 
     expect(emailChange.confirm).toHaveBeenCalledWith(
@@ -313,7 +316,13 @@ describe('AdminUsersController, Ganti Email (OWASP A01:2025)', () => {
     const { emailChange, controller } = setup();
 
     await expect(
-      controller.confirmEmailChange(ID, CHANGE, { code: '4821' }, SIGNED_IN),
+      controller.confirmEmailChange(
+        ID,
+        CHANGE,
+        { code: '4821' },
+        SIGNED_IN,
+        response,
+      ),
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
     expect(emailChange.confirm).not.toHaveBeenCalled();
   });
@@ -327,7 +336,7 @@ describe('AdminUsersController, Ganti Email (OWASP A01:2025)', () => {
     [
       'confirming',
       (c: AdminUsersController) =>
-        c.confirmEmailChange(ID, CHANGE, { code: '482193' }, {}),
+        c.confirmEmailChange(ID, CHANGE, { code: '482193' }, {}, response),
     ],
   ])(
     'answers 401 to %s with no Super Admin behind the request',
