@@ -1,5 +1,6 @@
 import { Pill } from "@/components/ui/pill";
 import type { InvoiceStep, StepState } from "@/lib/creator-invoice";
+import { earlyEndPeriodNote } from "@/lib/early-end-display";
 
 /** Why a cancelled invoice has no steps to walk, worded the same for the admin and the creator. */
 export const CANCELLED_INVOICE_NOTE =
@@ -7,15 +8,26 @@ export const CANCELLED_INVOICE_NOTE =
 
 /**
  * An invoice an early end cancelled is off the pipeline, so in place of the steps it shows its
- * status as a red pill and one line on what that means. `label` is the reader's own word for it.
+ * status as a red pill and one line on what that means. `label` is the reader's own word for it;
+ * `note`, given to the admin alone, says why in place of the plain line (SCRUM-334).
  */
-export function CancelledInvoiceNotice({ label }: Readonly<{ label: string }>) {
+export function CancelledInvoiceNotice({ label, note }: Readonly<{ label: string; note?: string | null }>) {
   return (
     <div role="group" aria-label="Status invoice" className="mt-4 mb-1 flex flex-wrap items-center gap-2">
       <Pill tone="red">{label}</Pill>
-      <p className="text-xs text-muted">{CANCELLED_INVOICE_NOTE}</p>
+      <p className="text-xs text-muted">{note ?? CANCELLED_INVOICE_NOTE}</p>
     </div>
   );
+}
+
+/**
+ * "Berakhir lebih awal, semula 31 Des 2026" under the period of a contract ended early, as the
+ * prototype draws it in both roles' payment detail (SCRUM-334). Nothing for any other contract.
+ */
+export function EarlyEndPeriodNote({ originalEndDate }: Readonly<{ originalEndDate?: string }>) {
+  return originalEndDate ? (
+    <p className="mt-0.5 text-xs text-red-ink">{earlyEndPeriodNote(originalEndDate)}</p>
+  ) : null;
 }
 
 /** The dot and the line into it, per state, as the prototype's tracker draws them. */
