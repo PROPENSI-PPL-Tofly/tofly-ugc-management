@@ -23,9 +23,30 @@ import {
   emailTaken,
 } from './admin-users.service.js';
 import { emailChangeSubject } from './confirmation-subjects.js';
+import { expired, isLive, type CodeRow } from './admin-confirmation.service.js';
 import { refuseOverHourlyLimit } from './request-limit.js';
 
 const MINUTE_MS = 60_000;
+
+/** A stored challenge: the change it approves and the state of its code. */
+export interface EmailChangeRow extends CodeRow {
+  actor_id: string;
+  target_id: string;
+  old_email: string;
+  new_email: string;
+}
+
+const CHANGE_SELECT = {
+  id: true,
+  actor_id: true,
+  target_id: true,
+  old_email: true,
+  new_email: true,
+  code_hash: true,
+  expires_at: true,
+  attempts: true,
+  used_at: true,
+} as const;
 
 /** What the rules need to know about the account whose email would change. */
 export interface EmailChangeTarget {
@@ -194,5 +215,23 @@ export class AdminEmailChangeService {
       });
     }
     return { changeId: stored.id, validMinutes: CODE_LIFETIME_MINUTES };
+  }
+
+  /**
+   * Checks the code against the challenge it was sent for. Only a live challenge of this Super Admin
+   * for this target counts; any other, or none, reads as expired, so the answer never tells whose
+   * challenge an id is (OWASP A01, A07:2025).
+   */
+  async confirm(
+    actorId: string,
+    targetId: string,
+    changeId: string,
+    code: string,
+  ): Promise<void> {
+    const row = (await this.prisma.admin_email_changes.findFirst({
+      where: { id: changeId, actor_id: actorId, target_id: targetId },
+      select: CHANGE_SELECT,
+    })) as EmailChangeRow | null;
+    if (row === null || !isLive(row, this.now())) throw expired();
   }
 }

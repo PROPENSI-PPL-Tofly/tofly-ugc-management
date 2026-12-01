@@ -31,7 +31,7 @@ export const CONFIRMATION_SESSIONS = 'CONFIRMATION_SESSIONS';
 
 const MINUTE_MS = 60_000;
 
-interface CodeRow {
+export interface CodeRow {
   id: string;
   code_hash: string;
   expires_at: Date;
@@ -91,14 +91,14 @@ export function confirmationEmail(to: string, code: string): EmailMessage {
   };
 }
 
-function expired(): UnprocessableEntityException {
+export function expired(): UnprocessableEntityException {
   return new UnprocessableEntityException({
     code: 'CONFIRMATION_EXPIRED',
     message: 'Kode sudah kedaluwarsa. Kirim ulang kode.',
   });
 }
 
-function isLive(row: CodeRow, now: Date): boolean {
+export function isLive(row: CodeRow, now: Date): boolean {
   return (
     row.used_at === null &&
     row.expires_at.getTime() > now.getTime() &&
