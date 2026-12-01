@@ -21,9 +21,11 @@ import { SuperAdminGuard } from '../auth/super-admin.guard.js';
 import { checkPaging, DEFAULT_PAGE_SIZE } from '../creators/paging.js';
 import { searchText } from '../list-query.js';
 import { AdminConfirmationService } from './admin-confirmation.service.js';
+import { AdminEmailChangeService } from './admin-email-change.service.js';
 import {
   checkAdminChange,
   checkConfirmationCode,
+  checkEmailChange,
   checkNewAdmin,
 } from './admin-user-input.js';
 import { AdminUsersService } from './admin-users.service.js';
@@ -49,6 +51,8 @@ export class AdminUsersController {
     @Inject(AppSessionService) private readonly sessions: AppSessionService,
     @Inject(AdminConfirmationService)
     private readonly confirmation: AdminConfirmationService,
+    @Inject(AdminEmailChangeService)
+    private readonly emailChange: AdminEmailChangeService,
   ) {}
 
   /** The opaque session id from the cookie; SuperAdminGuard already checked it. */
@@ -110,6 +114,36 @@ export class AdminUsersController {
     const actor = actorOf(request);
     const code = checkConfirmationCode(body);
     return this.confirmation.verify(actor, this.sessionOf(request), code);
+  }
+
+  /**
+   * "Ganti Email" (SCRUM-330): emails the signed-in Super Admin a code bound to changing this
+   * Admin's login email to this address. Whose email may change is the service's to decide.
+   */
+  @Post(':id/email-change')
+  @HttpCode(200)
+  async requestEmailChange(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: unknown,
+    @Req() request: SignedIn,
+  ): Promise<{ changeId: string; validMinutes: number }> {
+    const actor = actorOf(request);
+    const email = checkEmailChange(body);
+    return this.emailChange.request(actor, id, email);
+  }
+
+  /** The right code makes the change it was sent for, and only that one. */
+  @Post(':id/email-change/:changeId/confirm')
+  @HttpCode(200)
+  async confirmEmailChange(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('changeId', new ParseUUIDPipe()) changeId: string,
+    @Body() body: unknown,
+    @Req() request: SignedIn,
+  ): Promise<{ admin: AdminUserDto; signedOut: boolean }> {
+    const actor = actorOf(request);
+    const code = checkConfirmationCode(body);
+    return this.emailChange.confirm(actor, id, changeId, code);
   }
 
   @Patch(':id')
