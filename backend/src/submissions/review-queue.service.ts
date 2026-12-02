@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { jakartaMidnight, joinName } from '../creators/evergreen.js';
 import type { Paging } from '../creators/paging.js';
+import { monitored } from '../monitoring/security-events.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { REVIEWABLE_STATUSES } from './draft-review.js';
 import type {
@@ -89,6 +90,21 @@ export interface ReviewQueueLister {
 /** Today in Jakarta, where the admins work, as midnight UTC like Postgres `date` columns. */
 const startOfDay = jakartaMidnight;
 
+/** Span labels: which filters a request used, never the search text (it is a creator's name). */
+function spanLabels(
+  paging: Paging,
+  filters: QueueFilters,
+): Record<string, string | number | boolean> {
+  return {
+    'queue.page': paging.page,
+    'queue.searched': Boolean(filters.q),
+    'queue.type': filters.type ?? 'all',
+    'queue.resubmitted':
+      filters.resubmitted === undefined ? 'all' : String(filters.resubmitted),
+    'queue.overdue': filters.overdue === true,
+  };
+}
+
 /** A response row plus the values it is ordered by. */
 interface Queued {
   item: ReviewQueueItem;
@@ -105,7 +121,17 @@ export class ReviewQueueService implements ReviewQueueLister {
   // The queue only ever holds drafts waiting for a decision, a small set compared to all
   // content, so it is filtered, sorted and paged in memory: the resubmits-first rank and the
   // name search then live in plain code that is tested directly.
-  async list(
+  list(
+    paging: Paging,
+    today: Date,
+    filters: QueueFilters,
+  ): Promise<ReviewQueueResponse> {
+    return monitored('review-queue.list', spanLabels(paging, filters), () =>
+      this.read(paging, today, filters),
+    );
+  }
+
+  private async read(
     paging: Paging,
     today: Date,
     filters: QueueFilters,

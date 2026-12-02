@@ -83,6 +83,20 @@ describe('FollowUpController', () => {
     );
   });
 
+  // PBI-34: a formatted note with no screenshot keeps its sanitized HTML, and no image list.
+  it('hands a formatted note on as HTML when it holds no image', async () => {
+    const { controller, add } = controllerWith();
+
+    await controller.add(SUBMISSION, { note: '<p><strong>Intro</strong> dipotong</p>' }, asAdmin);
+
+    expect(add).toHaveBeenCalledExactlyOnceWith(
+      SUBMISSION,
+      'Intro dipotong',
+      ADMIN,
+      '<p><strong>Intro</strong> dipotong</p>',
+    );
+  });
+
   // Negative (AC 2): an invalid note is refused before anything is kept.
   it('refuses an empty note with 422, keeping nothing', async () => {
     const { controller, add } = controllerWith();
