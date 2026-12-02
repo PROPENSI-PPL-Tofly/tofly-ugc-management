@@ -9,7 +9,12 @@ const DIGITS_AND_DOTS = /^[\d.]+$/;
 export function groupDigits(typed: string): string {
   if (!DIGITS_AND_DOTS.test(typed)) return typed;
   const digits = typed.replaceAll(".", "");
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  // Sliced in threes from the right: a lookahead such as /\B(?=(\d{3})+(?!\d))/ backtracks.
+  const groups: string[] = [];
+  for (let end = digits.length; end > 0; end -= 3) {
+    groups.unshift(digits.slice(Math.max(0, end - 3), end));
+  }
+  return groups.join(".");
 }
 
 /** Digits correctly grouped by thousands, e.g. "1.500.000", read back as the digits alone. */
