@@ -504,6 +504,19 @@ describe("InvoiceTable", () => {
       expect(onOpen).toHaveBeenCalledExactlyOnceWith(FULL);
     });
 
+    it("does not open the row when the press ends a text selection", () => {
+      const onOpen = vi.fn();
+      render(<InvoiceTable rows={[FULL]} onOpen={onOpen} />);
+      const selection = vi
+        .spyOn(window, "getSelection")
+        .mockReturnValue({ toString: () => "Rangga" } as unknown as Selection);
+
+      fireEvent.click(within(rowOf("Rangga Pratama")).getAllByRole("cell")[6]);
+
+      expect(onOpen).not.toHaveBeenCalled();
+      selection.mockRestore();
+    });
+
     it("opens it from a press anywhere on the row, once", () => {
       const onOpen = vi.fn();
       render(<InvoiceTable rows={[FULL]} onOpen={onOpen} />);

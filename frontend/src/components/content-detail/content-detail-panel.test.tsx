@@ -6,7 +6,7 @@ import type { PanelActionPorts } from "@/lib/panel-actions";
 import type { ScreenshotUploader, StoredImage } from "@/lib/revision-note-uploads";
 import { REQUIRED_MARK } from "@/components/ui/form-classes";
 import { withFollowUp } from "@/lib/follow-ups";
-import { ContentDetailPanel, type Decision } from "./content-detail-panel";
+import { ContentDetailPanel, withAddedFollowUp, type Decision } from "./content-detail-panel";
 
 const refresh = vi.fn();
 
@@ -1982,3 +1982,46 @@ describe("ContentDetailPanel, a creator's pending proposal", () => {
     );
   });
 });
+
+// PBI-27 AC 16/17: a step that moved the numbers lists them, under its own name.
+describe("ContentDetailPanel's number steps", () => {
+  it("lists the numbers a performance step changed as Perubahan angka", async () => {
+    open(
+      detail({
+        status: "link_submitted",
+        waitingOn: null,
+        latestSubmissionId: null,
+        events: [
+          {
+            id: "perf-1",
+            type: "performance_replaced",
+            at: "2026-10-20T03:00:00.000Z",
+            actor: { name: "Admin Tofly", role: "admin" },
+            payload: { platform: "tiktok", changes: [{ metric: "views", before: 100, after: 250 }] },
+          },
+        ],
+      }),
+    );
+
+    const list = await screen.findByRole("list", { name: "Perubahan angka" });
+    expect(list).toHaveTextContent("100");
+    expect(list).toHaveTextContent("250");
+  });
+});
+
+describe("withAddedFollowUp", () => {
+  const FOLLOW_UP: FollowUp = {
+    id: "f-1",
+    note: "Tambahan: logo di detik 3.",
+    at: "2026-10-20T03:00:00.000Z",
+    actor: { name: "Admin Tofly" },
+  };
+
+  // The panel may have moved on (closed, failed, reloading) by the time the follow-up is saved.
+  it("leaves a panel that is not showing a loaded detail as it is", () => {
+    const loading = { kind: "loading" } as const;
+
+    expect(withAddedFollowUp(loading, FOLLOW_UP)).toBe(loading);
+  });
+});
+

@@ -187,4 +187,15 @@ describe("FollowUpForm", () => {
     fireEvent.click(opener());
     expect(field()).toHaveValue("");
   });
+
+  // Leaving the field empty says what is missing there and then, before Kirim is pressed.
+  it("says the note is required once the field is left empty", () => {
+    setup();
+    fireEvent.click(opener());
+
+    fireEvent.blur(field());
+
+    expect(screen.getByText("Catatan susulan wajib diisi sebelum dikirim.")).toBeInTheDocument();
+  });
 });
+

@@ -359,9 +359,9 @@ describe("defaultPeriodOf", () => {
 
 describe("buildCreatorDetailQuery with a search and the overdue filter", () => {
   it("writes the search and the overdue filter it was given", () => {
-    expect(buildCreatorDetailQuery({ ...BARE, q: "promo", overdue: "overdue" })).toMatchObject({
+    expect(buildCreatorDetailQuery({ ...BARE, q: "promo", overdue: "yes" })).toMatchObject({
       q: "promo",
-      overdue: "overdue",
+      overdue: "yes",
     });
   });
 });

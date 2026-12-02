@@ -345,6 +345,31 @@ describe("SubmitVideoModal", () => {
       expect(await screen.findByRole("alertdialog", { name: "Simpan link video?" })).toBeInTheDocument();
     });
 
+    // The refused link stays to be sent again; only the one that went through counts as sent.
+    it("sends only the refused link on the next try when the other one went through", async () => {
+      mockSaveLinks
+        .mockResolvedValueOnce({
+          ok: false,
+          message: TAKEN,
+          saved: [{ platform: "instagram", url: INSTAGRAM_REEL }],
+        })
+        .mockResolvedValueOnce({ ok: true });
+      renderModal();
+      type("Instagram", INSTAGRAM_REEL);
+      type("TikTok", TIKTOK_VIDEO);
+
+      await sendAndConfirm();
+      await screen.findByRole("alert");
+      await sendAndConfirm();
+
+      await waitFor(() => {
+        expect(mockSaveLinks).toHaveBeenLastCalledWith(defaultContent.id, {
+          added: [{ platform: "tiktok", url: TIKTOK_VIDEO }],
+          replaced: [],
+        });
+      });
+    });
+
     it("works without a parent listening for it", async () => {
       mockSaveLinks.mockResolvedValueOnce(partial);
       renderModal();
