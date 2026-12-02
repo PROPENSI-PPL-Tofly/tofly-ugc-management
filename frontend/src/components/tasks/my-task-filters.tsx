@@ -29,6 +29,12 @@ import { taskViewParams, type TaskView } from "@/lib/task-view";
 import { useUrlFilters } from "@/lib/use-url-filters";
 import { useMyTaskTabSelect } from "./my-task-tab-bar";
 
+/** Each tab's name by key, read off MY_TASK_TABS, which names every tab. */
+const TAB_LABELS = Object.fromEntries(MY_TASK_TABS.map((def) => [def.key, def.label])) as Record<
+  MyTasksParams["tab"],
+  string
+>;
+
 const TYPE_OPTIONS: MultiSelectOption[] = (
   Object.keys(CONTENT_TYPE_LABELS) as Array<keyof typeof CONTENT_TYPE_LABELS>
 ).map((value) => ({ value, label: CONTENT_TYPE_LABELS[value] }));
@@ -96,7 +102,7 @@ export function MyTaskFilters({
   ];
 
   function tabLabel(tab: MyTasksParams["tab"]): string {
-    return MY_TASK_TABS.find((def) => def.key === tab)?.label ?? tab;
+    return TAB_LABELS[tab];
   }
 
   function resetKeepingTabAndView() {

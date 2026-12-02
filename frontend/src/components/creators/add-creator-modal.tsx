@@ -131,8 +131,9 @@ export function AddCreatorModal({
   const deadlines = allocation?.deadlines ?? [];
 
   function handleSubmit() {
-    // Simpan stays disabled until the form validates, so the fixed rate is filled in by now.
-    onSubmit({ ...form, fixedRate: form.fixedRate ?? 0, deadlines });
+    // Simpan stays disabled until the form validates, so the fixed rate is filled in by now and
+    // Number() only narrows its type.
+    onSubmit({ ...form, fixedRate: Number(form.fixedRate), deadlines });
   }
 
   return (
