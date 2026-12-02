@@ -289,3 +289,18 @@ describe("the api's edge answers", () => {
     await expect(verifyConfirmation("000000")).resolves.toEqual({ kind: "failed" });
   });
 });
+
+describe("asking for a confirmation code when the backend fails", () => {
+  beforeEach(() => {
+    vi.mocked(apiFetch).mockReset();
+  });
+
+  it("says the code was not sent on a 5xx", async () => {
+    answers(503);
+
+    await expect(requestConfirmation()).resolves.toEqual({
+      kind: "failed",
+      message: "Kode gagal dikirim. Coba lagi.",
+    });
+  });
+});

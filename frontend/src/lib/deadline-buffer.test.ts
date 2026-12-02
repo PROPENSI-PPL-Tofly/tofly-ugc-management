@@ -127,3 +127,21 @@ describe("saveDeadlineBuffer", () => {
     });
   });
 });
+
+describe("saveDeadlineBuffer with an unreadable body", () => {
+  it("keeps the default buffer when a 200's body is not JSON", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("not json", { status: 200 })));
+
+    await expect(saveDeadlineBuffer(7)).resolves.toEqual({ ok: true, bufferDays: DEFAULT_BUFFER_DAYS });
+  });
+
+  it("says the save failed when a 4xx body is not JSON", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("not json", { status: 400 })));
+
+    await expect(saveDeadlineBuffer(7)).resolves.toEqual({
+      ok: false,
+      status: 400,
+      message: "Buffer deadline gagal disimpan. Coba lagi.",
+    });
+  });
+});

@@ -2,6 +2,7 @@
   adminRefusal,
   canChangeRole,
   canDeactivate,
+  formLine,
   validateAdminForm,
 } from "./admin-user-form";
 
@@ -77,5 +78,18 @@ describe("self actions", () => {
   it("offers deactivation only on an admin who is still active", () => {
     expect(canDeactivate({ isSelf: false, isActive: true })).toBe(true);
     expect(canDeactivate({ isSelf: false, isActive: false })).toBe(false);
+  });
+});
+
+describe("formLine", () => {
+  it("shows a refusal about the whole action above the form", () => {
+    expect(formLine({ message: "Admin gagal disimpan. Coba lagi.", errors: {} })).toBe(
+      "Admin gagal disimpan. Coba lagi.",
+    );
+  });
+
+  it("leaves the line empty when the refusal belongs to a field, or there is none", () => {
+    expect(formLine({ message: "x", errors: { email: "Email sudah dipakai" } })).toBeUndefined();
+    expect(formLine(null)).toBeUndefined();
   });
 });

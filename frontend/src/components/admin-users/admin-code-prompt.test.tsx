@@ -106,3 +106,47 @@ describe("the email-code prompt before a sensitive change", () => {
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith("2026-11-27T12:00:00.000Z"));
   });
 });
+
+describe("the email-code prompt when something goes wrong", () => {
+  beforeEach(() => {
+    vi.mocked(requestConfirmation)
+      .mockReset()
+      .mockResolvedValue({ kind: "sent", message: "Kode dikirim ke email kamu.", validMinutes: 10 });
+    vi.mocked(verifyConfirmation).mockReset();
+  });
+
+  it.each([
+    ["limited", "Terlalu banyak permintaan. Coba lagi dalam 15 menit."],
+    ["failed", "Kode gagal dikirim. Coba lagi."],
+  ] as const)("says why no code came when the request is %s, and checks nothing", async (kind, message) => {
+    vi.mocked(requestConfirmation).mockResolvedValue({ kind, message });
+    renderPrompt();
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    // Enter in the dialog submits its form; with no code sent there is nothing to check.
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+    expect(verifyConfirmation).not.toHaveBeenCalled();
+  });
+
+  it("says a wrong code without a count when the backend gives none", async () => {
+    vi.mocked(verifyConfirmation).mockResolvedValue({ kind: "wrong" });
+    renderPrompt();
+    await screen.findByLabelText("Digit 1 dari 6");
+
+    await checkCode("000000");
+
+    expect(await screen.findByText("Kode salah.")).toBeInTheDocument();
+  });
+
+  it("asks to try again when the code could not be checked, keeping the digits", async () => {
+    vi.mocked(verifyConfirmation).mockResolvedValue({ kind: "failed" });
+    const { onConfirmed } = renderPrompt();
+    await screen.findByLabelText("Digit 1 dari 6");
+
+    await checkCode("123456");
+
+    expect(await screen.findByText("Kode tidak bisa diperiksa. Coba lagi.")).toBeInTheDocument();
+    expect(code()).toBe("123456");
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+});

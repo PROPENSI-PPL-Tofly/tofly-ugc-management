@@ -490,3 +490,21 @@ describe("latestRevisionEventId", () => {
     expect(latestRevisionEventId(raw().events)).toBeNull();
   });
 });
+
+describe("describeJourney's rarer steps", () => {
+  function step(overrides: Partial<RawContentEvent> & Pick<RawContentEvent, "type">) {
+    return describeJourney([
+      { id: "s", at: "2026-09-20T10:00:00.000Z", actor: { name: null, role: "admin" }, ...overrides } as RawContentEvent,
+    ])[0];
+  }
+
+  // PBI-33 AC 4: a follow-up reads under the revision note it adds to, so it takes no step.
+  it("gives a follow-up no step of its own", () => {
+    expect(step({ type: "revision_followup_added" })).toBeUndefined();
+  });
+
+  // An edit's changes come keyed by field; a list is a number step's shape, so it says nothing.
+  it("lists no changes for an edit whose changes come as a list", () => {
+    expect(step({ type: "content_updated", payload: { changes: [] } }).changes).toEqual([]);
+  });
+});
