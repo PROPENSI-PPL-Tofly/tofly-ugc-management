@@ -102,6 +102,18 @@ describe("downloadInvoicePdf", () => {
     expect(clicked()).toBeNull();
   });
 
+  it("says the PDF failed when its body cannot be read, saving nothing", async () => {
+    const answer = new Response("%PDF", { status: 200, headers: { "content-type": "application/pdf" } });
+    vi.spyOn(answer, "blob").mockRejectedValue(new TypeError("body stream already read"));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(answer);
+
+    await expect(downloadInvoicePdf(CONTRACT, "admin", "invoice")).resolves.toEqual({
+      ok: false,
+      message: "PDF gagal dibuat. Coba lagi.",
+    });
+    expect(clicked()).toBeNull();
+  });
+
   it("says the same when the network fails", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
 
@@ -113,5 +125,11 @@ describe("downloadInvoicePdf", () => {
 
     await expect(downloadInvoicePdf("../x", "admin", "invoice")).resolves.toMatchObject({ ok: false });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("pdfFileName with a name that is only a folder", () => {
+  it("keeps the fallback when the header's name ends in a slash", () => {
+    expect(pdfFileName("attachment; filename*=UTF-8''folder%2F", "Invoice.pdf")).toBe("Invoice.pdf");
   });
 });

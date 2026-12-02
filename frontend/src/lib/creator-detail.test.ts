@@ -2,6 +2,7 @@ import {
   CREATOR_DETAIL_PAGE_SIZE,
   DEFAULT_CREATOR_DETAIL_PARAMS,
   buildCreatorDetailQuery,
+  creatorAccess,
   creatorDetailAfterContractChange,
   creatorDetailAfterTabChange,
   creatorDatabaseHref,
@@ -353,5 +354,23 @@ describe("defaultPeriodOf", () => {
 
   it("is nothing for a creator without a contract", () => {
     expect(defaultPeriodOf([])).toBeUndefined();
+  });
+});
+
+describe("buildCreatorDetailQuery with a search and the overdue filter", () => {
+  it("writes the search and the overdue filter it was given", () => {
+    expect(buildCreatorDetailQuery({ ...BARE, q: "promo", overdue: "overdue" })).toMatchObject({
+      q: "promo",
+      overdue: "overdue",
+    });
+  });
+});
+
+describe("creatorAccess with a date it cannot read", () => {
+  it("says access cannot be told when the revoke date is not a calendar day", () => {
+    expect(creatorAccess("31/12/2026", null, "2026-12-02")).toEqual({
+      state: "unknown",
+      note: "Tanggal akses tidak dapat dipastikan.",
+    });
   });
 });

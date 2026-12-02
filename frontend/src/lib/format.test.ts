@@ -360,3 +360,10 @@ describe("formatDeduction", () => {
     expect(formatDeduction(0)).toBe("− Rp0");
   });
 });
+
+describe("short numbers below zero", () => {
+  it("writes a negative count and a negative Rupiah with the minus first", () => {
+    expect(formatCompact(-200_500)).toBe("-200,5 rb");
+    expect(formatRupiahShort(-12_400_000)).toBe("-Rp12,4 jt");
+  });
+});
