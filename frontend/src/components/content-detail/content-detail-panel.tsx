@@ -43,6 +43,7 @@ import {
   type ContentDetail,
   type ContentDetailLoader,
   type DetailEventType,
+  type FollowUp,
   type JourneyStep,
 } from "@/lib/content-detail";
 import { DecisionError } from "@/lib/decisions";
@@ -93,6 +94,14 @@ type LoadState =
   | { kind: "loaded"; detail: ContentDetail }
   | { kind: "not_found" }
   | { kind: "failed" };
+
+/**
+ * A follow-up the admin just added, put on the detail on screen. A panel that is no longer showing
+ * a loaded detail by the time the answer comes keeps what it shows; the next read brings it.
+ */
+export function withAddedFollowUp(current: LoadState, followUp: FollowUp): LoadState {
+  return current.kind === "loaded" ? { kind: "loaded", detail: withFollowUp(current.detail, followUp) } : current;
+}
 
 /** A brief longer than this is cut, with the rest one press away. */
 const BRIEF_PREVIEW_LENGTH = 160;
@@ -639,6 +648,8 @@ export function ContentDetailPanel({
   }
 
   const loaded = state.kind === "loaded" ? state.detail : null;
+  // The submitted links, read once: an older API may send none at all.
+  const sentLinks = loaded?.links ?? [];
 
   // One uploader per draft under review, so the field reads what 34.1 holds for it once.
   const submissionId = loaded?.latestSubmissionId ?? null;
@@ -734,13 +745,10 @@ export function ContentDetailPanel({
           <FollowUpForm
             submissionId={followUpRound}
             add={ports.addFollowUp ?? addFollowUp}
-            uploader={revisionUploader ?? undefined}
+            // The form builds the round's own uploader when the panel is given none.
+            uploader={uploader}
             onAdded={(followUp) => {
-              setState((current) =>
-                current.kind === "loaded"
-                  ? { kind: "loaded", detail: withFollowUp(current.detail, followUp) }
-                  : current,
-              );
+              setState((current) => withAddedFollowUp(current, followUp));
               // The timeline's "Catatan susulan ditambahkan" step (AC 6) comes with the next read.
               void readAgain();
             }}
@@ -911,10 +919,10 @@ export function ContentDetailPanel({
 
             {/* The submitted links, one row per platform (AC 11): the mark, the link, the date. */}
             {/* Each link's numbers and state once the API sends them (PBI-27); the plain rows before. */}
-            {loaded.links?.some((link) => link.performance !== undefined) ? (
+            {sentLinks.some((link) => link.performance !== undefined) ? (
               <LinkPerformanceSection
                 contentId={contentId}
-                links={loaded.links}
+                links={sentLinks}
                 role={role === "creator" ? "creator" : "admin"}
                 creatorFirstName={loaded.creatorName.split(" ")[0]}
                 onChanged={() => void readAgain()}
@@ -924,7 +932,7 @@ export function ContentDetailPanel({
                 renderLinkForm={(platform) => (
                   <VideoLinksHandIn
                     only={platform}
-                    links={loaded.links ?? []}
+                    links={sentLinks}
                     saveLinks={handInPorts.saveLinks}
                     onPartlySaved={() => void readAgain()}
                     actionsTarget={footerSlot}
@@ -935,8 +943,8 @@ export function ContentDetailPanel({
                   />
                 )}
               />
-            ) : loaded.links?.length ? (
-              <Links links={loaded.links} />
+            ) : sentLinks.length > 0 ? (
+              <Links links={sentLinks} />
             ) : null}
 
             <section>
@@ -946,7 +954,7 @@ export function ContentDetailPanel({
               {handingIn && !isLinkEdit(handingIn) ? (
                 handingIn === "submit_video" ? (
                   <VideoLinksHandIn
-                    links={loaded.links ?? []}
+                    links={sentLinks}
                     saveLinks={handInPorts.saveLinks}
                     onPartlySaved={() => void readAgain()}
                     actionsTarget={footerSlot}
@@ -999,17 +1007,17 @@ export function ContentDetailPanel({
                       />
                     </div>
                   ) : (
+                  // The optional reject reason: a revise always has a submission, so its note is the
+                  // editor above, and only it is required.
                   <label className="flex flex-col gap-1 text-[13px]">
-                    {/* A required note is marked as every required field is; the optional reason is not. */}
-                    <span className={`font-semibold text-ink ${formSpec.required ? REQUIRED_MARK : ""}`}>
+                    <span className="font-semibold text-ink">
                       {formSpec.label}
                     </span>
                     <textarea
                       ref={focusOnMount}
                       required={formSpec.required}
                       maxLength={formSpec.max}
-                      aria-describedby={missingNote ? `${missingId} ${countId}` : countId}
-                      aria-invalid={formSpec.required ? missingNote : undefined}
+                      aria-describedby={countId}
                       value={note}
                       onChange={(event) => setNote(event.target.value)}
                       onBlur={() => setNoteLeft(true)}

@@ -9,16 +9,13 @@ import {
   type AdminUserListResponse,
 } from "./admin-users";
 import { appSessionCookieHeader } from "./session-cookie";
+import { withoutTrailingSlashes } from "./trailing-slash";
 
 /** What a page can do with the list: draw it, say not found, or offer a retry. */
 export type AdminUsersOutcome =
   | { kind: "loaded"; list: AdminUserListResponse }
   | { kind: "refused" }
   | { kind: "unavailable" };
-
-function withoutTrailingSlash(url: string): string {
-  return url.replace(/\/+$/, "");
-}
 
 /**
  * The list, as the backend answers it with the browser's session. A 403 is the backend keeping
@@ -39,7 +36,7 @@ export async function fetchAdminUsers(
 
   let response: Response;
   try {
-    response = await fetch(`${withoutTrailingSlash(backendUrl)}/admin-users?${query}`, {
+    response = await fetch(`${withoutTrailingSlashes(backendUrl)}/admin-users?${query}`, {
       cache: "no-store",
       ...(cookie && { headers: { cookie } }),
     });

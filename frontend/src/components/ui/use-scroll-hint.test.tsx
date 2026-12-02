@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useScrollHint } from "./use-scroll-hint";
 
 // jsdom lays nothing out, so each test gives the strip the widths a phone measured.
@@ -123,3 +123,35 @@ describe("useScrollHint", () => {
     expect(strip.scrollLeft).toBe(17);
   });
 });
+
+describe("useScrollHint without a row", () => {
+  // A component that has not attached the ref yet has nothing to watch.
+  it("does nothing until a row is attached", () => {
+    const { result } = renderHook(() => useScrollHint<HTMLUListElement>());
+
+    expect(result.current.current).toBeNull();
+  });
+});
+
+describe("useScrollHint where the browser can watch the row's size", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("watches the row's own size and stops when it goes away", () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = observe;
+        disconnect = disconnect;
+      },
+    );
+
+    const { unmount } = render(<Strip />);
+    expect(observe).toHaveBeenCalledWith(screen.getByTestId("strip"));
+
+    unmount();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+});
+

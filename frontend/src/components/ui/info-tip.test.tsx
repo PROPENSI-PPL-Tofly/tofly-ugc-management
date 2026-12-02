@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { InfoTip } from "./info-tip";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { InfoTip, useBubbleFollow } from "./info-tip";
 
 describe("InfoTip", () => {
   it("gives the button a name that says what it explains", () => {
@@ -250,4 +250,41 @@ describe("InfoTip", () => {
     expect(tooltip).not.toHaveClass("pointer-events-none");
     expect(tooltip).toHaveClass("before:absolute", "before:inset-x-0", "before:-top-1.5", "before:h-1.5");
   });
+
+  // Under the pointer the bubble follows a scroll as it does once tapped open.
+  it("follows a scroll while the pointer rests on it, and stops when the pointer leaves", () => {
+    render(<InfoTip label="Info" text="Teks" />);
+    const bubble = screen.getByRole("tooltip", { hidden: true });
+    const root = bubble.parentElement as HTMLElement;
+
+    fireEvent.pointerEnter(root);
+    bubble.style.left = "";
+    fireEvent.scroll(document);
+    expect(bubble.style.left).not.toBe("");
+
+    fireEvent.pointerLeave(root);
+    bubble.style.left = "";
+    fireEvent.scroll(document);
+    expect(bubble.style.left).toBe("");
+  });
+
+  it("stays open on a key other than Escape", () => {
+    render(<InfoTip label="Info" text="Teks" />);
+    const button = screen.getByRole("button", { name: "Info" });
+    fireEvent.click(button);
+
+    fireEvent.keyDown(button, { key: "Tab" });
+
+    expect(screen.getByRole("tooltip")).toHaveClass("block");
+  });
 });
+
+describe("useBubbleFollow", () => {
+  // A bubble already gone from the page by the time the page scrolls has nothing to place.
+  it("ignores a scroll once its bubble is gone", () => {
+    renderHook(() => useBubbleFollow({ current: null }, "start", true));
+
+    expect(() => fireEvent.scroll(document)).not.toThrow();
+  });
+});
+

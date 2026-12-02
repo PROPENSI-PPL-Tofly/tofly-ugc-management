@@ -11,6 +11,8 @@ import {
   ResetFilters,
   SearchBox,
   offeredPicks,
+  periodFilter,
+  pickFilters,
 } from "./filter-controls";
 import { expectPhoneTarget } from "@/test/touch-target";
 
@@ -397,3 +399,23 @@ describe("on a phone, every filter control is a 44px press", () => {
     expectPhoneTarget(screen.getByRole("button", { name: /^Filter/ }));
   });
 });
+
+describe("the active-filter chips", () => {
+  // A pick from an old link that the list no longer offers still shows, in its own words.
+  it("names a pick the list does not offer by its value", () => {
+    expect(pickFilters("Tipe", ["arsip"], [{ value: "evergreen", label: "Evergreen" }])).toEqual([
+      { id: "Tipe:arsip", text: "Tipe: arsip" },
+    ]);
+  });
+
+  it("reads a range typed the wrong way round from its earlier day", () => {
+    expect(periodFilter("custom", "2026-12-20", "2026-12-01", false)[0].text).toBe(
+      periodFilter("custom", "2026-12-01", "2026-12-20", false)[0].text,
+    );
+  });
+
+  it("names a range with only its last day", () => {
+    expect(periodFilter("custom", "", "2026-12-20", false)[0].text).toMatch(/^Deadline sampai /);
+  });
+});
+

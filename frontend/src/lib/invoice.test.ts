@@ -289,3 +289,11 @@ describe("the order of the table", () => {
   });
 });
 
+describe("buildInvoiceQuery with a date range", () => {
+  it("carries both ends of the range", () => {
+    expect(buildInvoiceQuery({ ...DEFAULT_INVOICE_PARAMS, from: "2026-11-01", to: "2026-11-30" })).toEqual({
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+  });
+});

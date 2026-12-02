@@ -79,3 +79,39 @@ describe("Tambah Admin's way out", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe("Tambah Admin's guards", () => {
+  // Enter in a field submits the form even while Simpan is disabled; the form still sends nothing.
+  it("sends nothing when the form is submitted before it is filled", () => {
+    const { onSubmit } = renderModal();
+
+    fireEvent.submit(screen.getByLabelText(/Nama/).closest("form")!);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("shows a refusal about the whole form above the fields", () => {
+    renderModal({ formError: "Admin gagal ditambahkan. Coba lagi." });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Admin gagal ditambahkan. Coba lagi.");
+  });
+});
+
+describe("Tambah Admin's field checks on leaving a field", () => {
+  it("says the email is missing once it was left blank", () => {
+    renderModal();
+
+    fireEvent.blur(screen.getByLabelText(/Email/));
+
+    expect(screen.getByText("Email wajib diisi")).toBeInTheDocument();
+  });
+
+  it("asks for a role once the role was left unpicked", () => {
+    renderModal();
+
+    fireEvent.blur(screen.getByLabelText(/Peran/));
+
+    // The placeholder option says it too; the error is the second.
+    expect(screen.getAllByText("Pilih peran")).toHaveLength(2);
+  });
+});

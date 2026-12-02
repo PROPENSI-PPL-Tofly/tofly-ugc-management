@@ -76,3 +76,21 @@ describe("Tambah Admin's save", () => {
     expect(verifyConfirmation).toHaveBeenCalledWith("123456");
   });
 });
+
+describe("Tambah Admin's refusal", () => {
+  beforeEach(() => {
+    refresh.mockReset();
+  });
+
+  it("keeps the form open with the backend's reason under its field, refreshing nothing", async () => {
+    vi.mocked(createAdmin)
+      .mockReset()
+      .mockResolvedValue({ ok: false, message: "", errors: { email: "Email sudah dipakai" } });
+
+    addAs("admin");
+
+    expect(await screen.findByText("Email sudah dipakai")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});

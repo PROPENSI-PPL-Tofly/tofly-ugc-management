@@ -107,5 +107,26 @@ describe("ConnectionBadge", () => {
     const badge = screen.getByRole("button", { name: "Instagram Terhubung" });
     expect(document.getElementById(badge.getAttribute("aria-describedby") as string)).toHaveClass("fixed");
   });
+
+  // The bubble is placed once it is drawn, and folds away when the pointer or the focus leaves.
+  it("opens its bubble under the pointer and on focus, and closes it when either leaves", () => {
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((step) => {
+      step(0);
+      return 0;
+    });
+    render(<ConnectionBadge platform="Instagram" connection={CONNECTED} />);
+    const badge = screen.getByRole("button", { name: "Instagram Terhubung" });
+    const bubble = document.getElementById(badge.getAttribute("aria-describedby") as string) as HTMLElement;
+    const wrapper = badge.parentElement as HTMLElement;
+
+    fireEvent.pointerEnter(wrapper);
+    expect(bubble.style.left).not.toBe("");
+    fireEvent.pointerLeave(wrapper);
+    fireEvent.focus(badge);
+    fireEvent.blur(badge);
+
+    expect(frame).toHaveBeenCalledTimes(2);
+    frame.mockRestore();
+  });
 });
 

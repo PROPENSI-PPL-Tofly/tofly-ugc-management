@@ -24,7 +24,8 @@ export const NoteImage = Node.create({
       imageId: {
         default: null,
         parseHTML: (element) => element.getAttribute("data-image-id"),
-        renderHTML: (attributes) => (attributes.imageId ? { "data-image-id": attributes.imageId } : {}),
+        // An empty id is left off the tag by the serializer, which skips null attributes.
+        renderHTML: (attributes) => ({ "data-image-id": attributes.imageId }),
       },
     };
   },

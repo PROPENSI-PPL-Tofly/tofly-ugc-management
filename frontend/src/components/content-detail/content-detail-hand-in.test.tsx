@@ -222,6 +222,30 @@ describe("Detail Konten's hand-ins for a creator", () => {
       expect(refresh).toHaveBeenCalled();
     });
 
+    // The link that went through before a refusal shows at once: the content is read again.
+    it("reads the content again when only part of the links was saved", async () => {
+      const { load, saveLinks } = open(detail(APPROVED));
+      saveLinks.mockResolvedValueOnce({
+        ok: false,
+        message: "Link TikTok sudah dipakai di konten lain",
+        saved: [{ platform: "instagram", url: "https://www.instagram.com/reel/ABC123/" }],
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Submit Link Video" }));
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Link Instagram" }), {
+        target: { value: "https://www.instagram.com/reel/ABC123/" },
+      });
+      fireEvent.change(screen.getByRole("textbox", { name: "Link TikTok" }), {
+        target: { value: "https://www.tiktok.com/@rangga/video/7312345678901234567" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Kirim Link" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Ya, Kirim" }));
+      });
+
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    });
+
     // A sent content's links are changed from their own cards: the form opens in the card.
     describe("once a link is sent", () => {
       const SENT = {
@@ -281,6 +305,22 @@ describe("Detail Konten's hand-ins for a creator", () => {
           }),
         );
         expect(await screen.findByText("Link video diperbarui.")).toBeInTheDocument();
+      });
+
+      it("reads the content again when a link added from a card was only partly saved", async () => {
+        const { load, saveLinks } = open(detail(SENT));
+        saveLinks.mockResolvedValueOnce({ ok: false, message: "Invoice terkunci", saved: [] });
+
+        fireEvent.click(await screen.findByRole("button", { name: "Tambah link TikTok" }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Link TikTok" }), {
+          target: { value: "https://www.tiktok.com/@rangga/video/7312345678901234567" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Kirim Link" }));
+        await act(async () => {
+          fireEvent.click(await screen.findByRole("button", { name: "Ya, Kirim" }));
+        });
+
+        await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
       });
 
       it("adds a link for a platform still without one from the + under the cards", async () => {

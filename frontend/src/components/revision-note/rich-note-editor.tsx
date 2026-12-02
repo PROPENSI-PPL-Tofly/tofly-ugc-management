@@ -441,6 +441,14 @@ interface LinkRowProps {
 function LinkRow({ editor, onDone, onCancel }: Readonly<LinkRowProps>) {
   const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+
+  // The row opens because the Link button was pressed, to be typed in, so the focus moves to its
+  // field then, the way a disclosure hands focus to what it opened. Not autoFocus, which also
+  // fires on a page's first render (Sonar S9379); this row never renders until it is asked for.
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
 
   // A refusal steps back after a few seconds, as the prototype's does.
   useEffect(() => {
@@ -477,8 +485,7 @@ function LinkRow({ editor, onDone, onCancel }: Readonly<LinkRowProps>) {
         <input
           type="url"
           aria-label="URL link"
-          // The row opens to be typed in; the Link button that opened it keeps no other job.
-          autoFocus
+          ref={field}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();

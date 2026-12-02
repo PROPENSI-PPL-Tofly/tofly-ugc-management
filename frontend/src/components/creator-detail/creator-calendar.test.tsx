@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import type { CreatorContentRow, CreatorPeriod } from "@/lib/creator-detail";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { DEFAULT_CREATOR_DETAIL_PARAMS, type CreatorContentRow, type CreatorDetailParams, type CreatorPeriod } from "@/lib/creator-detail";
 import { CreatorCalendar } from "./creator-calendar";
 
 const PERIOD: CreatorPeriod = {
@@ -120,3 +120,48 @@ describe("a content an early end closed", () => {
     ).toBeInTheDocument();
   });
 });
+
+// The calendar shows what the list beside it shows: the same search, type, status and overdue picks.
+describe("CreatorCalendar under the list's filters", () => {
+  function shown(state: Partial<CreatorDetailParams>, today = "2026-10-21") {
+    render(
+      <CreatorCalendar
+        period={PERIOD}
+        entries={ENTRIES}
+        today={today}
+        onOpen={vi.fn()}
+        state={{ ...DEFAULT_CREATOR_DETAIL_PARAMS, ...state }}
+      />,
+    );
+    const month = screen.getByRole("region", { name: "Konten bulan ini" });
+    return within(month)
+      .queryAllByRole("button")
+      .map((button) => button.textContent);
+  }
+
+  it("keeps only the names that match the search", () => {
+    expect(shown({ q: "kopi" })).toEqual([expect.stringContaining("Review Kopi")]);
+  });
+
+  it("keeps only the picked types and statuses", () => {
+    expect(shown({ type: ["specific"] })).toEqual([expect.stringContaining("Review Kopi")]);
+    cleanup();
+    expect(shown({ status: ["scheduled"] })).toHaveLength(2);
+  });
+
+  it("keeps only the late ones, or only the ones on time", () => {
+    expect(shown({ overdue: "yes" })).toEqual([expect.stringContaining("Late Evg")]);
+    cleanup();
+    expect(shown({ overdue: "no" })).toHaveLength(2);
+  });
+
+  it("opens an entry from the phone's month list", () => {
+    const { onOpen } = renderCalendar();
+
+    const month = screen.getByRole("region", { name: "Konten bulan ini" });
+    fireEvent.click(within(month).getByRole("button", { name: /Review Kopi/ }));
+
+    expect(onOpen).toHaveBeenCalledWith("c-2");
+  });
+});
+

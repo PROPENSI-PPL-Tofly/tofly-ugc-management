@@ -681,3 +681,37 @@ describe("RichNoteEditor with screenshots in the text", () => {
     expect(onRemoveImage).not.toHaveBeenCalled();
   });
 });
+
+describe("RichNoteEditor's image handle at the edges", () => {
+  const IMAGE = "3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a9f";
+
+  it("leaves the text untouched when the image to remove is not in it", async () => {
+    const handle = createRef<RichNoteEditorHandle>();
+    const { onChange } = renderEditor({ editorRef: handle, initialContent: "<p>Potong intro</p>" });
+    await screen.findByRole("textbox", { name: "Catatan revisi" });
+    onChange.mockClear();
+
+    act(() => handle.current?.removeImage(IMAGE));
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  // The editor is built after the first paint, so the form can reach the handle a moment before.
+  it("does nothing when asked to remove an image before the editor is ready", () => {
+    const early: Array<RichNoteEditorHandle | null> = [];
+    renderEditor({ editorRef: (handle) => void early.push(handle) });
+
+    expect(() => early.find(Boolean)?.removeImage(IMAGE)).not.toThrow();
+  });
+
+  // A press on × must not move the cursor out of the text first.
+  it("keeps the cursor where it is when × is pressed", async () => {
+    renderEditor({ initialContent: `<p>A</p><img data-image-id="${IMAGE}">` });
+
+    const box = await screen.findByRole("textbox", { name: "Catatan revisi" });
+    const kept = fireEvent.mouseDown(within(box).getByRole("button", { name: "Hapus gambar" }));
+
+    expect(kept).toBe(false);
+  });
+});
+

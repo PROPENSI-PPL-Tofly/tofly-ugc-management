@@ -3,6 +3,8 @@
 // value (see below) and means nothing calls the API cross-origin, so the
 // backend needs no CORS in production.
 
+import { withoutTrailingSlashes } from "@/lib/trailing-slash";
+
 // Without this Next tries to evaluate the route at build time, which would both
 // fail and defeat the point of reading BACKEND_URL per request.
 export const dynamic = "force-dynamic";
@@ -48,7 +50,7 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
   }
   const target = new URL(
     path.map(encodeURIComponent).join("/"),
-    `${backendUrl.replace(/\/+$/, "")}/`,
+    `${withoutTrailingSlashes(backendUrl)}/`,
   );
   target.search = new URL(request.url).search;
 

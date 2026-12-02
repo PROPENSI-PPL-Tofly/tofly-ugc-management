@@ -126,3 +126,24 @@ describe("lineChangeEvents", () => {
     expect(entry.text).toBe("Penalti Evg_1_Kirana dikembalikan ke hitungan sistem Rp0 → Rp150.000 · Sinta Dewi");
   });
 });
+
+describe("lineChangeEvents for a bonus with no platform", () => {
+  it("names a bonus line by its content alone when it has no platform", () => {
+    const [entry] = lineChangeEvents([
+      {
+        id: "line-bonus-c-1--0",
+        part: "bonus",
+        name: "Evg_1_Kirana",
+        platform: null,
+        action: "corrected",
+        oldAmount: 150000,
+        newAmount: 0,
+        reason: null,
+        actorName: null,
+        at: "2026-11-25T03:00:00.000Z",
+      },
+    ]);
+
+    expect(entry.text.startsWith("Bonus Evg_1_Kirana diubah")).toBe(true);
+  });
+});
