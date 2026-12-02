@@ -64,6 +64,32 @@ describe("Sentry server/edge boot configs", () => {
     expect(init).toHaveBeenCalledWith(expect.objectContaining({ environment: "development" }));
   });
 
+  // The Node server proxies /api/* to the backend, so POST /api/auth/email/verify passes through
+  // it with an email and its one-time login code. SDK v11 records every body, cookie and query
+  // value by default; none of them may reach a third party's logs.
+  it.each(CONFIGS)("%s config sends no bodies, cookies, local variables or OAuth codes", async (_name, path) => {
+    vi.resetModules();
+
+    await import(path);
+
+    expect(init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataCollection: {
+          userInfo: false,
+          cookies: false,
+          httpHeaders: {
+            request: { deny: ["cookie", "authorization"] },
+            response: { deny: ["set-cookie"] },
+          },
+          httpBodies: [],
+          urlQueryParams: { deny: ["code", "state", "token", "email"] },
+          databaseQueryData: false,
+          stackFrameVariables: false,
+        },
+      }),
+    );
+  });
+
   it("answers the browser's tunnel on the Node server, for our own DSN only", async () => {
     vi.resetModules();
 
