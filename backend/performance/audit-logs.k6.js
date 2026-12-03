@@ -13,8 +13,9 @@
 //   SESSIONS_FILE  JSON from create-load-test-sessions.mjs (kept out of the repo and the reports)
 //   SEED_ROWS, SEED_CREATORS  what the seed was run with (the expected totals come from them)
 //   PROFILE        full (stress ramp to 30 VUs) | pr (light gate, 5 VUs)
-//   ENFORCE_PERF   "true" adds the p95 latency budgets of latency-budgets.json; otherwise latency
-//                  is reported only. Behaviour and HTTP-failure thresholds are always enforced.
+//   ENFORCE_PERF   "true" adds the p95 latency budgets of latency-budgets.json for BUDGET_ENV
+//                  (local | github-actions); otherwise latency is reported only. Behaviour and
+//                  HTTP-failure thresholds are always enforced.
 //   THINK_TIME     seconds between a VU's requests (0.5)
 //   REPORT_DIR, REPORT_LABEL, K6_VERSION, GIT_SHA, TEST_ENV, DB_POOL  report metadata
 
@@ -241,17 +242,23 @@ for (const c of FILTER_CASES)
 
 // ---------------------------------------------------------------- options
 
+// Budgets are per machine class (BUDGET_ENV): a p95 calibrated on one machine says nothing about
+// another, so a GitHub runner is never held to a laptop's numbers.
+const BUDGET_ENV = __ENV.BUDGET_ENV || 'local';
+
 function loadBudgets() {
   if (!ENFORCE_PERF) return null;
   const all = JSON.parse(open('./latency-budgets.json'));
   const key = `${PROFILE}-${SEED_ROWS}`;
-  if (!all.budgets || !all.budgets[key]) {
+  const budget = all[BUDGET_ENV] && all[BUDGET_ENV][key];
+  if (!budget) {
     // Never fall back to report-only silently when enforcement was asked for.
     throw new Error(
-      `ENFORCE_PERF=true but latency-budgets.json has no budget for ${key}`,
+      `ENFORCE_PERF=true but latency-budgets.json has no ${BUDGET_ENV} budget for ${key}: ` +
+        'calibrate one from repeated report-only runs first',
     );
   }
-  return all.budgets[key];
+  return budget;
 }
 const BUDGETS = loadBudgets();
 
@@ -632,7 +639,7 @@ export function handleSummary(data) {
     `- Workload: profile \`${PROFILE}\`, at most ${MAX_VUS} VUs in total ` +
       `(${JSON.stringify(meta.workload.vusPerScenarioAtPeak)} at peak), think time ${THINK_TIME}s, ` +
       `deep page ${DEEP_PAGE}`,
-    `- Latency thresholds: ${ENFORCE_PERF ? 'ENFORCED (latency-budgets.json)' : 'report only'}`,
+    `- Latency thresholds: ${ENFORCE_PERF ? `ENFORCED (latency-budgets.json, ${BUDGET_ENV})` : 'report only'}`,
     `- All requests (incl. setup probes): ${total.count || 0}, ${(total.rate || 0).toFixed(2)}/s`,
     `- Thresholds failed: ${failedThresholds.length ? failedThresholds.join(', ') : 'none'}`,
     '',
