@@ -41,7 +41,7 @@ describe('Deadline Buffer telemetry', () => {
   let write: ReturnType<typeof vi.spyOn>;
 
   const events = (): Record<string, unknown>[] =>
-    write.mock.calls.map(([line]) => JSON.parse(String(line)));
+    write.mock.calls.map(([line]: unknown[]) => JSON.parse(String(line)));
 
   const spanNames = (): string[] =>
     vi.mocked(startSpan).mock.calls.map(([options]) => options.name);
