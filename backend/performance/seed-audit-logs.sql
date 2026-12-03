@@ -14,8 +14,9 @@
 --     -f performance/seed-audit-logs.sql
 --
 -- What k6 relies on (backend/performance/audit-logs.k6.js keeps the same constants):
---   * actions cycle by row number through the 20 actions of src/audit/audit-actions.ts, so each
---     action has rows/20 entries when rows is a multiple of 20;
+--   * actions cycle by row number through 20 of the 21 actions of src/audit/audit-actions.ts
+--     (buffer_changed is left out, see the actions list), so each seeded action has rows/20
+--     entries when rows is a multiple of 20;
 --   * 40 Admin actors "Perf Admin 01".."Perf Admin 40" (01-03 are Super Admins); actor 01 acted as
 --     "Perf Admin 01 Lama" in the older half, so the filter options must name them by the newer name;
 --   * creators 0001..0010 also act as creators on their own creator / invoice entries;

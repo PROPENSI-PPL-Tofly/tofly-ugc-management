@@ -5,15 +5,21 @@
 #   -> real Super Admin sessions -> k6 -> reports.
 #
 # Needs Docker and a built backend (npm ci && npx prisma generate && npm run build). k6 runs from
-# $K6_BIN if set, else from the pinned grafana/k6 image. Each run recreates the container: the audit
-# log is append-only, so a dataset is never reused or cleaned, only thrown away.
+# $K6_BIN if set, else from the pinned grafana/k6 image. Each invocation creates its own Postgres
+# container: the audit log is append-only, so a dataset is never reused or cleaned, only thrown away.
+#
+# Container safety: the script never removes a container it did not create. It names its container
+# uniquely (tofly-k6-db-<time>-<pid>), or uses DB_CONTAINER if given and refuses to start when that
+# name is already taken. It records the id `docker create` returned and, at exit, removes only that
+# id (unless KEEP_DB=true, which leaves it running and prints its name).
 #
 #   cd backend
 #   ROWS=100000 PROFILE=full RUNS=3 bash performance/run-local.sh
 #
 # Settings (environment): ROWS (100000), CREATORS (2000), PROFILE (full | pr), RUNS (1),
 # ENFORCE_PERF (false), DB_POOL (5), PORT (3101), DB_PORT (15434), OUT (performance/results),
-# KEEP_DB (false: the container is removed at the end), PG_STAT (false: true loads
+# DB_CONTAINER (unique per run), KEEP_DB (false: this run's container is removed at the end),
+# PG_STAT (false: true loads
 # pg_stat_statements and saves the top statements of each run beside its report).
 set -euo pipefail
 
@@ -27,7 +33,7 @@ DB_POOL=${DB_POOL:-5}
 PORT=${PORT:-3101}
 DB_PORT=${DB_PORT:-15434}
 OUT=${OUT:-performance/results}
-CONTAINER=tofly-k6-db
+CONTAINER=${DB_CONTAINER:-tofly-k6-db-$(date +%Y%m%d%H%M%S)-$$}
 PG_STAT=${PG_STAT:-false}
 PG_ARGS=()
 [ "$PG_STAT" = "true" ] && PG_ARGS=(-c shared_preload_libraries=pg_stat_statements -c track_io_timing=on)
@@ -38,20 +44,34 @@ cd "$(dirname "$0")/.."
 SECRETS_DIR="$(mktemp -d)"
 SESSIONS_FILE="$SECRETS_DIR/k6-sessions.json"
 BACKEND_PID=""
+# The id of the container THIS run created; empty until `docker create` succeeds. Cleanup touches
+# nothing else, so a container that was already there can never be removed.
+CREATED_CONTAINER_ID=""
 cleanup() {
   [ -n "$BACKEND_PID" ] && kill "$BACKEND_PID" 2>/dev/null || true
   rm -rf "$SECRETS_DIR"
-  [ "${KEEP_DB:-false}" = "true" ] || docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+  if [ -n "$CREATED_CONTAINER_ID" ]; then
+    if [ "${KEEP_DB:-false}" = "true" ]; then
+      echo "== KEEP_DB=true: kept container $CONTAINER (remove it with: docker rm -f $CONTAINER)"
+    else
+      docker rm -f "$CREATED_CONTAINER_ID" >/dev/null 2>&1 || true
+    fi
+  fi
 }
 trap cleanup EXIT
 
-psql_perf() { docker exec -i "$CONTAINER" psql -U postgres -d tofly_perf -X -q -v ON_ERROR_STOP=1 "$@"; }
+psql_perf() { docker exec -i "$CREATED_CONTAINER_ID" psql -U postgres -d tofly_perf -X -q -v ON_ERROR_STOP=1 "$@"; }
 
-echo "== disposable database ($ROWS rows, $CREATORS creators)"
-docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-docker run -d --name "$CONTAINER" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=tofly_perf \
-  -p "127.0.0.1:$DB_PORT:5432" postgres:17 "${PG_ARGS[@]}" >/dev/null
-until docker exec "$CONTAINER" pg_isready -U postgres -d tofly_perf -q; do sleep 1; done
+echo "== disposable database $CONTAINER ($ROWS rows, $CREATORS creators)"
+if docker container inspect "$CONTAINER" >/dev/null 2>&1; then
+  echo "refusing to start: a container named $CONTAINER already exists and this run did not create it"
+  exit 1
+fi
+CREATED_CONTAINER_ID="$(docker create --name "$CONTAINER" --label tofly.k6.run="$CONTAINER" \
+  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=tofly_perf \
+  -p "127.0.0.1:$DB_PORT:5432" postgres:17 "${PG_ARGS[@]}")"
+docker start "$CREATED_CONTAINER_ID" >/dev/null
+until docker exec "$CREATED_CONTAINER_ID" pg_isready -U postgres -d tofly_perf -q; do sleep 1; done
 sleep 2 # the entrypoint restarts the server once after init
 
 MIGRATOR_DB_URL="postgresql://postgres:postgres@127.0.0.1:$DB_PORT/tofly_perf"

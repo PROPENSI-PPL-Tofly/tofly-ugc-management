@@ -127,8 +127,14 @@ or uploaded: in CI they live under `$RUNNER_TEMP/k6-secrets` and are deleted in 
 `seed-audit-logs.sql` (psql variables `rows`, `creators`) — deterministic: no `random()`, no
 `now()`; ids are `md5('tofly-perf-…' || n)::uuid`; the same size gives byte-identical data.
 
-* **Rows**: actions cycle through 20 actions of `audit-actions.ts` with their real category and
-  target type; timestamps spread evenly over 2025-01-01 → 2026-11-30 in **groups of four equal
+* **Rows**: actions cycle through **20 of the 21** actions in `AUDIT_ACTIONS`
+  (`backend/src/audit/audit-actions.ts`), each with its real category and target type.
+  **`buffer_changed` is deliberately left out** so the cycle stays exactly 20 long: that makes
+  every per-action and per-category total an exact multiple of `rows / 20`, which k6 asserts. Its
+  category, `pengaturan`, is still covered by `rate_formula_changed`. So the load test does **not**
+  exercise every action: no seeded row has `action = buffer_changed`, and no filter case asks for
+  it. (The message of commit `89144c99` says "every action of audit-actions.ts"; that overstates
+  it, and this section is the correct statement.) Timestamps spread evenly over 2025-01-01 → 2026-11-30 in **groups of four equal
   moments**, so the `id DESC` tie-break is exercised on every page.
 * **Actors**: 40 Admins "Perf Admin 01–40" (01–03 Super Admin role), one of whom was renamed
   ("Perf Admin 01 Lama" in the older half) to exercise "named as they last acted"; creators
@@ -139,7 +145,8 @@ or uploaded: in CI they live under `$RUNNER_TEMP/k6-secrets` and are deleted in 
 * **Guards**: refuses unless the database is named `tofly_perf`, `audit_logs` is empty, and no user
   exists outside `@perf.tofly.invalid`; checks after seeding that all 2 000 creators and 50 actors
   are named (the facts k6 asserts); ends with `ANALYZE`. No `DELETE`/`TRUNCATE` is ever attempted —
-  the database is discarded (`docker rm -f`, or the CI runner itself).
+  the database is discarded instead (locally, `run-local.sh` removes the container it created; in
+  CI, the runner itself).
 * Verified: on the `postgres` database the guard answers *"refusing to seed postgres: the load-test
   seed only runs on a database named tofly_perf"*; a second seed answers *"audit_logs already has
   rows (append-only, so use a fresh database)"*.
@@ -163,8 +170,9 @@ add up exactly to it (30 → 9 + 11 + 4 + 6).
 | `pr` | 0→2 (15 s), →5 (30 s), hold 5 (30 s), →0 (10 s) | ~1.5 min | pull-request gate |
 
 Think time 0.5 s between a VU's requests. **This is a deliberate stress profile, not observed
-traffic**: Tofly has a handful of Super Admins who pause for seconds between clicks; 30 VUs with
-0.5 s pauses is far above any realistic peak, chosen to expose scaling problems early.
+traffic.** No production concurrency or request-rate measurement was used to choose it. 30 VUs, each
+pausing only 0.5 s, are meant to push well past normal interactive use so that scaling problems
+show early. It does not claim that 30 Super Admins use the page at once.
 
 ## 8. Metrics
 
@@ -261,8 +269,8 @@ filter options aggregate the whole log on every call. No additional index remove
 
 ## 12. Optimisation decision: none shipped (evidence-based)
 
-The fixes that would help all change behaviour, so none is "the smallest justified improvement"
-at Tofly's current scale:
+Every fix that would reduce these costs changes observable behaviour, so none of them is a pure
+optimisation this QA branch can make on its own:
 
 | Option | Removes | Cost / behaviour change |
 |---|---|---|
@@ -270,12 +278,24 @@ at Tofly's current scale:
 | keyset (cursor) pagination | deep OFFSET | API and frontend contract change (no "jump to page N") |
 | estimated / capped total (`pg_class.reltuples`, or "10 000+") | the unfiltered count | "Total" no longer exact (AC on page count) |
 
-At 100k entries — years of Tofly's real activity, which is in the order of a few thousand audit
-entries a month — every endpoint holds **P95 < 50 ms under 30 concurrent Super Admins**. Shipping
-any of the above now would trade correctness or UX for a load the system does not see. Recorded
-trigger for revisiting: **when `audit_logs` passes ~500k rows** (where P95 first exceeded 100 ms in
-§10), start with the filter-options cache (largest share of time, smallest behaviour change), then
-re-run this exact workload to compare.
+Why nothing was shipped, using only what was measured:
+
+1. **Each option needs a product decision.** Staleness, a pagination contract change or an
+   inexact total all affect PBI-23's acceptance criteria, so the PO decides, not a QA branch.
+2. **The measured curve shows where the cost starts, not whether production has reached it.** At
+   100k rows every endpoint held **P95 < 50 ms** under the 30-VU stress profile. At 500k the P95 of
+   every endpoint exceeded 79 ms in all three runs, and 100 ms in runs 2 and 3. At 1M rows it was
+   0.8–1.3 s.
+3. **Tofly's real audit-log volume and growth rate are unknown.** This work measured neither, and
+   no estimate of them is used here. Whether optimisation is needed *now* therefore stays open. It
+   cannot be settled from these runs alone.
+
+**Recorded follow-up (not done here):** measure the production (or staging) size of `audit_logs`
+and its growth per month with a read-only `select count(*)` / `pg_class.reltuples`, done by
+whoever owns that database. Compare the result with the curve in §10. If the table is near or
+past the ~500k level, or will be within the planning horizon, start with the filter-options
+cache: it is the largest share of database time with the smallest behaviour change. Get the PO to
+agree, then re-run this exact workload and compare.
 
 ## 13. Execution modes and thresholds
 
@@ -313,8 +333,9 @@ bootstrap-roles / `migrate deploy` / hand-off as Backend CI → seed → build �
 `DEV_AUTH_ENABLED=false` → sessions under `$RUNNER_TEMP/k6-secrets` → k6 v2.4.0 downloaded and
 **sha256-verified** against the release checksums → run → report into the job summary →
 artifact upload with `if: always()` (reports only; never sessions or logs) → delete sessions.
-Validated with `actionlint` 1.7.7 (no findings for this file). **It has not run on GitHub yet**:
-the branch is not pushed.
+Validated with `actionlint` 1.7.7 (no findings for this file). **The branch is pushed to origin,
+but this workflow has not run on GitHub yet.** A push alone does not trigger it: only a PR to
+`staging`, the schedule on the default branch, or a manual dispatch does, and none has happened.
 
 ## 15. Reproduce locally
 
@@ -327,21 +348,28 @@ ROWS=1000000 RUNS=1 PG_STAT=true bash performance/run-local.sh         # + pg_st
 ROWS=100000 ENFORCE_PERF=true bash performance/run-local.sh            # mode B (local budgets)
 ```
 
-Reports land in `backend/performance/results/` (git-ignored). Each run recreates the
-`tofly-k6-db` container and removes it afterwards (`KEEP_DB=true` keeps it for `EXPLAIN`).
+Reports land in `backend/performance/results/` (git-ignored). Each invocation creates its own
+container with a unique name (`tofly-k6-db-<time>-<pid>`), or uses `DB_CONTAINER=<name>` and
+refuses to start if that name is already taken. It records the id `docker create` returned and,
+at exit, removes **only that id**. It never removes a container it did not create.
+`KEEP_DB=true` keeps it for `EXPLAIN` and prints the name to remove it by.
 
 ## 16. Limitations and future work
 
 * **One machine.** All numbers come from a Windows laptop with Postgres in Docker Desktop; they
   compare runs with each other, not with Cloud Run + Cloud SQL. Production's pool size and CPU
   differ, so absolute values will too.
-* **CI not executed yet** (branch unpushed): the workflow is linted, not run; `github-actions`
-  budgets must be calibrated from its first scheduled/dispatched runs before PR latency gating.
+* **CI not executed yet.** The branch is pushed, but the workflow has only been linted, not run.
+  `github-actions` budgets must be calibrated from its first runs before PR latency gating.
+* **Production volume unknown.** Neither the real size of `audit_logs` nor its growth rate was
+  measured, so these results cannot say when the 500k/1M behaviour will apply (see §12).
+* **20 of 21 actions covered.** `buffer_changed` is not seeded or filtered (§6).
 * **500k tail growth across runs** was observed but not root-caused (host noise suspected:
   medians were stable).
 * 1M was run once, with a profiler attached; the `pr` profile was only smoke-tested locally on 20k.
-* The synthetic distribution is uniform; real logs are skewed (a few busy Admins), which changes
-  selectivity of actor/creator filters.
+* The synthetic distribution is uniform. The real distribution of actors, actions and creators
+  was not measured and is unlikely to be uniform. That would change how selective the
+  actor/creator filters are.
 * Future: filter-options cache when the trigger in §12 is hit; a staging-shaped run on Cloud SQL
   in a throwaway instance; trend the weekly artifacts.
 
