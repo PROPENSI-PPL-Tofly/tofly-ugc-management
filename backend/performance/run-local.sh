@@ -13,7 +13,8 @@
 #
 # Settings (environment): ROWS (100000), CREATORS (2000), PROFILE (full | pr), RUNS (1),
 # ENFORCE_PERF (false), DB_POOL (5), PORT (3101), DB_PORT (15434), OUT (performance/results),
-# KEEP_DB (false: the container is removed at the end).
+# KEEP_DB (false: the container is removed at the end), PG_STAT (false: true loads
+# pg_stat_statements and saves the top statements of each run beside its report).
 set -euo pipefail
 
 K6_VERSION=2.4.0
@@ -27,6 +28,9 @@ PORT=${PORT:-3101}
 DB_PORT=${DB_PORT:-15434}
 OUT=${OUT:-performance/results}
 CONTAINER=tofly-k6-db
+PG_STAT=${PG_STAT:-false}
+PG_ARGS=()
+[ "$PG_STAT" = "true" ] && PG_ARGS=(-c shared_preload_libraries=pg_stat_statements -c track_io_timing=on)
 
 cd "$(dirname "$0")/.."
 [ -f dist/main.js ] || { echo "build the backend first (npm run build)"; exit 1; }
@@ -46,7 +50,7 @@ psql_perf() { docker exec -i "$CONTAINER" psql -U postgres -d tofly_perf -X -q -
 echo "== disposable database ($ROWS rows, $CREATORS creators)"
 docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 docker run -d --name "$CONTAINER" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=tofly_perf \
-  -p "127.0.0.1:$DB_PORT:5432" postgres:17 >/dev/null
+  -p "127.0.0.1:$DB_PORT:5432" postgres:17 "${PG_ARGS[@]}" >/dev/null
 until docker exec "$CONTAINER" pg_isready -U postgres -d tofly_perf -q; do sleep 1; done
 sleep 2 # the entrypoint restarts the server once after init
 
@@ -57,6 +61,7 @@ psql_perf -c "create role tofly_app login password 'tofly_app'" -c "grant anon, 
 DATABASE_URL="$MIGRATOR_DB_URL" DIRECT_URL="$MIGRATOR_DB_URL" npx prisma migrate deploy >/dev/null
 psql_perf -v app_role=tofly_app < prisma/ops/hand-off-ownership.sql
 psql_perf -v rows="$ROWS" -v creators="$CREATORS" < performance/seed-audit-logs.sql
+[ "$PG_STAT" = "true" ] && psql_perf -c "create extension if not exists pg_stat_statements"
 
 echo "== backend on :$PORT (DEV_AUTH_ENABLED=false, pool $DB_POOL)"
 mkdir -p "$OUT"
@@ -80,6 +85,7 @@ for run in $(seq 1 "$RUNS"); do
     SESSION_COUNT=30 SESSIONS_FILE="$SESSIONS_FILE" node performance/create-load-test-sessions.mjs
 
   LABEL="${PROFILE}-${ROWS}-run${run}"
+  [ "$PG_STAT" = "true" ] && psql_perf -c "select pg_stat_statements_reset()" >/dev/null
   K6_ENV=(-e BASE_URL="http://127.0.0.1:$PORT" -e SESSIONS_FILE="$SESSIONS_FILE"
     -e SEED_ROWS="$ROWS" -e SEED_CREATORS="$CREATORS" -e PROFILE="$PROFILE"
     -e ENFORCE_PERF="$ENFORCE_PERF" -e REPORT_DIR="$OUT" -e REPORT_LABEL="$LABEL"
@@ -94,6 +100,14 @@ for run in $(seq 1 "$RUNS"); do
       "grafana/k6:$K6_VERSION" run --quiet "${K6_ENV[@]}" \
       -e BASE_URL="http://host.docker.internal:$PORT" -e SESSIONS_FILE=/secrets/k6-sessions.json \
       -e REPORT_DIR=/out /perf/audit-logs.k6.js
+  fi
+  if [ "$PG_STAT" = "true" ]; then
+    # Where the database time went during the run, by statement shape (the app role's only).
+    psql_perf -c "select calls, round(total_exec_time::numeric) as total_ms,
+        round(mean_exec_time::numeric, 2) as mean_ms, round(max_exec_time::numeric, 1) as max_ms,
+        shared_blks_hit + shared_blks_read as blocks, left(regexp_replace(query, '\s+', ' ', 'g'), 400) as query
+      from pg_stat_statements where userid = 'tofly_app'::regrole order by total_exec_time desc limit 12" \
+      > "$OUT/$LABEL.pg_stat_statements.txt"
   fi
 done
 echo "== reports in $OUT"
