@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# The k6 "Log Aktivitas" load test on this machine (docs/perf/audit-logs-load-testing.md), the same
+# steps .github/workflows/audit-logs-performance.yml runs in CI:
+#   fresh disposable Postgres 17 container -> migrations -> seed -> built backend (DEV_AUTH off)
+#   -> real Super Admin sessions -> k6 -> reports.
+#
+# Needs Docker and a built backend (npm ci && npx prisma generate && npm run build). k6 runs from
+# $K6_BIN if set, else from the pinned grafana/k6 image. Each run recreates the container: the audit
+# log is append-only, so a dataset is never reused or cleaned, only thrown away.
+#
+#   cd backend
+#   ROWS=100000 PROFILE=full RUNS=3 bash performance/run-local.sh
+#
+# Settings (environment): ROWS (100000), CREATORS (2000), PROFILE (full | pr), RUNS (1),
+# ENFORCE_PERF (false), DB_POOL (5), PORT (3101), DB_PORT (15434), OUT (performance/results),
+# KEEP_DB (false: the container is removed at the end).
+set -euo pipefail
+
+K6_VERSION=2.4.0
+ROWS=${ROWS:-100000}
+CREATORS=${CREATORS:-2000}
+PROFILE=${PROFILE:-full}
+RUNS=${RUNS:-1}
+ENFORCE_PERF=${ENFORCE_PERF:-false}
+DB_POOL=${DB_POOL:-5}
+PORT=${PORT:-3101}
+DB_PORT=${DB_PORT:-15434}
+OUT=${OUT:-performance/results}
+CONTAINER=tofly-k6-db
+
+cd "$(dirname "$0")/.."
+[ -f dist/main.js ] || { echo "build the backend first (npm run build)"; exit 1; }
+
+SECRETS_DIR="$(mktemp -d)"
+SESSIONS_FILE="$SECRETS_DIR/k6-sessions.json"
+BACKEND_PID=""
+cleanup() {
+  [ -n "$BACKEND_PID" ] && kill "$BACKEND_PID" 2>/dev/null || true
+  rm -rf "$SECRETS_DIR"
+  [ "${KEEP_DB:-false}" = "true" ] || docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+psql_perf() { docker exec -i "$CONTAINER" psql -U postgres -d tofly_perf -X -q -v ON_ERROR_STOP=1 "$@"; }
+
+echo "== disposable database ($ROWS rows, $CREATORS creators)"
+docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+docker run -d --name "$CONTAINER" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=tofly_perf \
+  -p "127.0.0.1:$DB_PORT:5432" postgres:17 >/dev/null
+until docker exec "$CONTAINER" pg_isready -U postgres -d tofly_perf -q; do sleep 1; done
+sleep 2 # the entrypoint restarts the server once after init
+
+MIGRATOR_DB_URL="postgresql://postgres:postgres@127.0.0.1:$DB_PORT/tofly_perf"
+APP_DB_URL="postgresql://tofly_app:tofly_app@127.0.0.1:$DB_PORT/tofly_perf?connection_limit=$DB_POOL"
+psql_perf < prisma/ops/bootstrap-roles.sql
+psql_perf -c "create role tofly_app login password 'tofly_app'" -c "grant anon, authenticated to tofly_app"
+DATABASE_URL="$MIGRATOR_DB_URL" DIRECT_URL="$MIGRATOR_DB_URL" npx prisma migrate deploy >/dev/null
+psql_perf -v app_role=tofly_app < prisma/ops/hand-off-ownership.sql
+psql_perf -v rows="$ROWS" -v creators="$CREATORS" < performance/seed-audit-logs.sql
+
+echo "== backend on :$PORT (DEV_AUTH_ENABLED=false, pool $DB_POOL)"
+mkdir -p "$OUT"
+(
+  # No .env is read for these: explicit values win over backend/.env in ConfigModule.
+  export DATABASE_URL="$APP_DB_URL" DIRECT_URL="$APP_DB_URL" PORT="$PORT"
+  export DEV_AUTH_ENABLED=false NODE_ENV=test SENTRY_DSN= LOCAL_STORAGE_DIR="$SECRETS_DIR/storage"
+  exec node dist/main.js
+) > "$OUT/backend-$ROWS.log" 2>&1 &
+BACKEND_PID=$!
+for i in $(seq 1 60); do
+  curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
+  [ "$i" = 60 ] && { echo "backend never became healthy"; tail -30 "$OUT/backend-$ROWS.log"; exit 1; }
+  sleep 1
+done
+
+for run in $(seq 1 "$RUNS"); do
+  echo "== sessions + k6 run $run/$RUNS ($PROFILE)"
+  # Fresh sessions per run, so no run inherits another's idle-expiry updates.
+  DATABASE_URL="$APP_DB_URL" DIRECT_URL="$APP_DB_URL" DEV_AUTH_ENABLED=false NODE_ENV=test \
+    SESSION_COUNT=30 SESSIONS_FILE="$SESSIONS_FILE" node performance/create-load-test-sessions.mjs
+
+  LABEL="${PROFILE}-${ROWS}-run${run}"
+  K6_ENV=(-e BASE_URL="http://127.0.0.1:$PORT" -e SESSIONS_FILE="$SESSIONS_FILE"
+    -e SEED_ROWS="$ROWS" -e SEED_CREATORS="$CREATORS" -e PROFILE="$PROFILE"
+    -e ENFORCE_PERF="$ENFORCE_PERF" -e REPORT_DIR="$OUT" -e REPORT_LABEL="$LABEL"
+    -e K6_VERSION="$K6_VERSION" -e DB_POOL="$DB_POOL"
+    -e GIT_SHA="$(git rev-parse --short HEAD)" -e TEST_ENV="local: $(uname -s), Docker postgres:17")
+  if [ -n "${K6_BIN:-}" ]; then
+    "$K6_BIN" run --quiet "${K6_ENV[@]}" performance/audit-logs.k6.js
+  else
+    # The container reaches the host's backend; the sessions file and report dir are mounted.
+    docker run --rm -i --add-host host.docker.internal:host-gateway \
+      -v "$PWD/performance:/perf" -v "$SECRETS_DIR:/secrets:ro" -v "$PWD/$OUT:/out" \
+      "grafana/k6:$K6_VERSION" run --quiet "${K6_ENV[@]}" \
+      -e BASE_URL="http://host.docker.internal:$PORT" -e SESSIONS_FILE=/secrets/k6-sessions.json \
+      -e REPORT_DIR=/out /perf/audit-logs.k6.js
+  fi
+done
+echo "== reports in $OUT"
