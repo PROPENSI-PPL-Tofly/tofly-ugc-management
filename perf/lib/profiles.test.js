@@ -11,7 +11,10 @@ import {
 
 describe("the load profile's virtual users", () => {
   it("shares exactly one profile's worth of traffic between the flows", () => {
-    assert.equal(mixSum(), 1);
+    // A distribution's shares sum to 1, but 0.3 + 0.15 + 0.2 + 0.2 + 0.1 + 0.05 in binary
+    // floating point is 0.9999999999999999 — the invariant is "one within float error", not
+    // bitwise equality.
+    assert.ok(Math.abs(mixSum() - 1) < 1e-9);
   });
 
   it("derives each flow's peak VUs from the profile total so a scenario never exceeds its budget", () => {

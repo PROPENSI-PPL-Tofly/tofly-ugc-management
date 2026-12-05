@@ -60,7 +60,7 @@ describe("collecting a run over HTTP", () => {
   it("reads an export's filename out of the response headers", async () => {
     const [result] = await collectRun({
       fetchImpl: stubFetch(200, {}, { "content-disposition": 'attachment; filename="Rekap.zip"' }),
-      plans: bulkExportPlan(BASE, [10]),
+      plans: [bulkExportPlan(BASE, [10])],
       cookie: "s=1",
     });
 
