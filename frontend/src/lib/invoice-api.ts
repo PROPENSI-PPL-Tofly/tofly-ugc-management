@@ -30,6 +30,7 @@ import { readAdjustmentChanges } from "./adjustment-change";
 import { readRateChanges } from "./rate-change";
 import { readLineChanges, type LineChange } from "./line-change";
 import { paymentOf, type RawInvoicePayment } from "./invoice-payment-api";
+import { readEarlyEnd } from "./early-end-display";
 
 /** One content item's share of a component, with what its amount was worked out from. */
 export interface RawInvoiceLine {
@@ -79,6 +80,10 @@ export interface RawInvoiceRow extends RawInvoicePayment {
     period: number;
     /** Only on a contract ended early (PBI-37). */
     endedEarly?: boolean;
+    /** YYYY-MM-DD, the end it had before the early end; only with endedEarly (SCRUM-334). */
+    originalEndDate?: unknown;
+    /** Why it was ended early; the admin's answer alone carries it (SCRUM-334). */
+    endReason?: unknown;
   };
   components: {
     fixedRate: RawInvoiceComponent;
@@ -199,6 +204,16 @@ export function toAdjustmentLine(raw: Omit<RawAdjustment, "actorId">): Adjustmen
   };
 }
 
+/**
+ * The early end of the row's contract, only where the API says there was one (SCRUM-334). A
+ * broken original end reads as none, so it costs the note and not the row (OWASP A10).
+ */
+function earlyEndOf(contract: RawInvoiceRow["contract"]): Pick<InvoiceRow, "earlyEnd"> {
+  if (contract.endedEarly !== true) return {};
+  const earlyEnd = readEarlyEnd({ originalEndDate: contract.originalEndDate, reason: contract.endReason });
+  return earlyEnd ? { earlyEnd } : {};
+}
+
 function toInvoiceRow(raw: RawInvoiceRow): InvoiceRow {
   const { fixedRate, additionalContent, performanceBonus, penalty } = raw.components;
 
@@ -226,6 +241,7 @@ function toInvoiceRow(raw: RawInvoiceRow): InvoiceRow {
     adjustments: (raw.adjustments ?? []).map(toAdjustmentLine),
     frozenAt: raw.snapshot?.finalizedAt ?? null,
     ...paymentOf(raw),
+    ...earlyEndOf(raw.contract),
   };
 }
 

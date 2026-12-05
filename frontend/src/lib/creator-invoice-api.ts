@@ -20,6 +20,7 @@ import {
 import { readAdjustmentChanges } from "./adjustment-change";
 import { readRateChanges } from "./rate-change";
 import { isSameSitePath } from "./safe-href";
+import { isPlainDay } from "./format";
 
 /** The proof the admin uploaded: a short-lived link to the file in Storage. */
 export interface RawPaymentProof {
@@ -151,6 +152,10 @@ function toCreatorInvoice(raw: RawCreatorInvoice): CreatorInvoice {
     periodEnd: raw.contract.endDate,
     notStarted: raw.contract.status === "upcoming",
     ...(raw.contract.endedEarly === true && { endedEarly: true as const }),
+    // Only the date is read: a reason, were one ever sent, never reaches the creator (OWASP A01).
+    ...(raw.contract.endedEarly === true &&
+      typeof raw.contract.originalEndDate === "string" &&
+      isPlainDay(raw.contract.originalEndDate) && { originalEndDate: raw.contract.originalEndDate }),
     status: raw.invoiceStatus,
     // A fee or penalty waiting for a formula has charged nothing yet.
     fixedAmount: fixedRate.amount ?? 0,
