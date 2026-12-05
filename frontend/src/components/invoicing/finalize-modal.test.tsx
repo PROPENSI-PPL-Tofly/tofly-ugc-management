@@ -123,26 +123,16 @@ describe("FinalizeModal", () => {
       expect(screen.getByRole("group", { name: "Total invoice" })).toHaveTextContent("Rp0");
     });
 
-    it("asks without accepting first, so the admin sees what waits before freezing anyway (AC 9)", async () => {
-      moves.finalizeInvoice.mockResolvedValue({
-        ok: false,
-        code: "INVOICE_BONUS_PENDING",
-        message: "Bonus performa masih menunggu data. Konfirmasi untuk mengunci bonus yang sudah terukur.",
-        report: { lastSync: null, bonusGaps: { available: true, waiting: [] } },
-      });
-      render(<FinalizeModal row={PENDING} onCancel={vi.fn()} onFinalized={vi.fn()} />);
+    // SCRUM-336: the yellow note already says what freezing now keeps, so one press freezes it.
+    it("freezes at what was measured with one press, the note having said so already", async () => {
+      const onFinalized = vi.fn();
+      render(<FinalizeModal row={PENDING} onCancel={vi.fn()} onFinalized={onFinalized} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Finalize" }));
-      await vi.waitFor(() =>
-        expect(moves.finalizeInvoice).toHaveBeenCalledWith(ROW.contractId, { acceptPendingBonus: false }),
-      );
 
-      fireEvent.click(await screen.findByRole("button", { name: "Tetap Finalize" }));
-      await vi.waitFor(() =>
-        expect(moves.finalizeInvoice).toHaveBeenLastCalledWith(ROW.contractId, {
-          acceptPendingBonus: true,
-        }),
-      );
+      await vi.waitFor(() => expect(onFinalized).toHaveBeenCalled());
+      expect(moves.finalizeInvoice).toHaveBeenCalledExactlyOnceWith(ROW.contractId, { acceptPendingBonus: true });
+      expect(screen.queryByRole("button", { name: "Tetap Finalize" })).not.toBeInTheDocument();
     });
   });
 
@@ -213,7 +203,8 @@ describe("FinalizeModal", () => {
       settle({ ok: true, report: { lastSync: null, bonusGaps: null } });
     });
 
-    it("names the links the last sync did not update before closing (AC 8)", async () => {
+    // SCRUM-336: no second dialog after the freeze; the admin goes straight back to the invoice.
+    it("hands the frozen invoice back at once, even when the last sync left links behind", async () => {
       moves.finalizeInvoice.mockResolvedValue({
         ok: true,
         report: {
@@ -236,38 +227,9 @@ describe("FinalizeModal", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Finalize" }));
 
-      const left = await screen.findByRole("group", { name: "Link yang tidak diperbarui" });
-      expect(left).toHaveTextContent("1 link tidak diperbarui, Finalize memakai angka yang tersimpan.");
-      expect(within(left).getByText(/Evg_1_RanggaPratama_12102026/)).toBeInTheDocument();
-      expect(within(left).getByText("Gagal sinkron")).toBeInTheDocument();
-      expect(onFinalized).not.toHaveBeenCalled();
-
-      fireEvent.click(screen.getByRole("button", { name: "Selesai" }));
-      expect(onFinalized).toHaveBeenCalled();
-    });
-
-    // The invoice is already frozen while the report shows: every way out reads it again.
-    it("hands the frozen invoice back when the report is closed with Escape (AC 8)", async () => {
-      moves.finalizeInvoice.mockResolvedValue({
-        ok: true,
-        report: {
-          lastSync: {
-            status: "timed_out",
-            notUpdated: [{ contentId: "c-1", contentName: "Evg_1", platform: "tiktok", state: "sync_failed" }],
-          },
-          bonusGaps: null,
-        },
-      });
-      const onCancel = vi.fn();
-      const onFinalized = vi.fn();
-      render(<FinalizeModal row={ROW} onCancel={onCancel} onFinalized={onFinalized} />);
-
-      fireEvent.click(screen.getByRole("button", { name: "Finalize" }));
-      await screen.findByRole("group", { name: "Link yang tidak diperbarui" });
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-
-      expect(onFinalized).toHaveBeenCalled();
-      expect(onCancel).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(onFinalized).toHaveBeenCalled());
+      expect(screen.queryByRole("group", { name: "Link yang tidak diperbarui" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Selesai" })).not.toBeInTheDocument();
     });
 
     it("closes at once when the last sync updated everything (AC 8)", async () => {
@@ -328,8 +290,8 @@ describe("FinalizeModal", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
-    // Once frozen anyway nothing waits any more: only the sync report stays, before Selesai.
-    it("drops the waiting list once Tetap Finalize has frozen the invoice", async () => {
+    // A list the yellow note did not foresee still asks once; Tetap Finalize then hands the invoice back.
+    it("hands the invoice back once Tetap Finalize has frozen it", async () => {
       const waiting = [
         { contentId: "c-2", contentName: "Review Kopi", platform: "instagram", metric: "views", state: "sync_failed" },
       ];
@@ -350,14 +312,30 @@ describe("FinalizeModal", () => {
             bonusGaps: { available: true, waiting },
           },
         });
-      render(<FinalizeModal row={ROW} onCancel={vi.fn()} onFinalized={vi.fn()} />);
+      const onFinalized = vi.fn();
+      render(<FinalizeModal row={ROW} onCancel={vi.fn()} onFinalized={onFinalized} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Finalize" }));
       fireEvent.click(await screen.findByRole("button", { name: "Tetap Finalize" }));
 
-      await screen.findByRole("group", { name: "Link yang tidak diperbarui" });
-      expect(screen.queryByRole("group", { name: "Konten yang masih menunggu data" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Selesai" })).toBeInTheDocument();
+      await vi.waitFor(() => expect(onFinalized).toHaveBeenCalled());
+      expect(moves.finalizeInvoice).toHaveBeenLastCalledWith(ROW.contractId, { acceptPendingBonus: true });
+      expect(screen.queryByRole("button", { name: "Selesai" })).not.toBeInTheDocument();
+    });
+
+    it("says nothing waits when the server's waiting list comes back empty (AC 9)", async () => {
+      moves.finalizeInvoice.mockResolvedValue({
+        ok: false,
+        code: "INVOICE_BONUS_PENDING",
+        message: "Bonus performa masih menunggu data. Konfirmasi untuk mengunci bonus yang sudah terukur.",
+        report: { lastSync: null, bonusGaps: { available: true, waiting: [] } },
+      });
+      render(<FinalizeModal row={ROW} onCancel={vi.fn()} onFinalized={vi.fn()} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Finalize" }));
+
+      expect(await screen.findByText("Tidak ada konten yang menunggu data.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tetap Finalize" })).toBeInTheDocument();
     });
 
     it("says the waiting list could not be read rather than showing an empty one (AC 9)", async () => {

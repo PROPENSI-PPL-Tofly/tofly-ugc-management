@@ -5,7 +5,7 @@ import { ContentNameButton } from "@/components/contents/content-row-buttons";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { finalizeInvoice } from "@/lib/invoice-actions.server";
-import type { BonusGaps, NotUpdatedLink } from "@/lib/finalize-report";
+import type { BonusGaps } from "@/lib/finalize-report";
 import {
   amountLabel,
   bonusLabel,
@@ -22,9 +22,9 @@ import { AdjustmentLines } from "./adjustment-lines";
  * The confirmation before an invoice is frozen (PBI-12, subtask 12.2; PBI-28, 28.3): the whole
  * breakdown and the total, in the words the table writes them, and one question. After this the
  * amounts stop moving with the formula — which is the point — so nothing happens until the admin
- * confirms. The freeze runs the contract's last sync first (AC 7): what it left behind is named
- * before the dialog closes (AC 8), and what still waits for data is listed beside "Finalize
- * tetap", the informed freeze-anyway (AC 9).
+ * confirms. The freeze runs the contract's last sync first (AC 7), then hands the invoice back at
+ * once (SCRUM-336). What still waits for data is listed beside "Tetap Finalize" only when the
+ * yellow note had not already said so (AC 9).
  */
 export function FinalizeModal({
   row,
@@ -41,9 +41,6 @@ export function FinalizeModal({
 }>) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The report's two lists: what the last sync left behind (shown before closing, AC 8) and what
-  // still waits for data (shown beside Tetap Finalize, AC 9).
-  const [leftBehind, setLeftBehind] = useState<NotUpdatedLink[] | null>(null);
   // Set once the server answered that the bonus still waits; gaps is null when its list was unreadable.
   const [waiting, setWaiting] = useState<{ gaps: BonusGaps | null } | null>(null);
   // Freezing cannot be undone: focus starts on the safe answer, as ConfirmDialog does.
@@ -53,9 +50,10 @@ export function FinalizeModal({
   const pending = row.pendingBonus;
 
   /**
-   * One press asks without accepting anything: the server answers what still waits (AC 9) and
-   * "Tetap Finalize" is the freeze-anyway made with that list on screen. The run carries the
-   * last sync (AC 7); the links it left behind are named before closing (AC 8).
+   * With the yellow note on screen, one press freezes the bonus at what was measured (SCRUM-336).
+   * Without it the press asks first: a bonus the server still finds waiting lists what waits (AC 9),
+   * and "Tetap Finalize" is the freeze-anyway made with that list on screen. The run carries the
+   * last sync (AC 7).
    */
   async function confirm(acceptPendingBonus: boolean) {
     setBusy(true);
@@ -63,11 +61,6 @@ export function FinalizeModal({
     try {
       const outcome = await finalizeInvoice(row.contractId, { acceptPendingBonus });
       if (outcome.ok) {
-        const left = outcome.report.lastSync?.notUpdated ?? [];
-        if (left.length > 0) {
-          setLeftBehind(left);
-          return;
-        }
         onFinalized();
         return;
       }
@@ -87,27 +80,21 @@ export function FinalizeModal({
   return (
     <Modal
       title={`Finalize invoice ${invoiceTitle(row)}`}
-      // Once the report shows, the invoice is already frozen: every way out reads it again.
-      onClose={leftBehind ? onFinalized : onCancel}
+      onClose={onCancel}
       initialFocus={cancelRef}
       footer={
-        leftBehind ? (
-          // The invoice is frozen; the report is what stands between the admin and closing.
-          <Button onClick={onFinalized}>Selesai</Button>
-        ) : (
-          <>
-            <Button ref={cancelRef} variant="ghost" onClick={onCancel} disabled={busy}>
-              Batal
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => void confirm(waiting !== null)}
-              disabled={busy}
-            >
-              {waiting ? "Tetap Finalize" : "Finalize"}
-            </Button>
-          </>
-        )
+        <>
+          <Button ref={cancelRef} variant="ghost" onClick={onCancel} disabled={busy}>
+            Batal
+          </Button>
+          <Button
+            variant="danger"
+            onClick={() => void confirm(pending !== null || waiting !== null)}
+            disabled={busy}
+          >
+            {waiting ? "Tetap Finalize" : "Finalize"}
+          </Button>
+        </>
       }
     >
       <div className="flex flex-col gap-4">
@@ -169,8 +156,7 @@ export function FinalizeModal({
           </strong>
         </div>
 
-        {waiting && !leftBehind ? <WaitingGaps gaps={waiting.gaps} onOpenContent={onOpenContent} /> : null}
-        {leftBehind ? <LeftBehind links={leftBehind} /> : null}
+        {waiting ? <WaitingGaps gaps={waiting.gaps} onOpenContent={onOpenContent} /> : null}
 
         {refusal ? (
           <p role="alert" className="text-[13px] text-red-ink">
@@ -223,25 +209,6 @@ function WaitingGaps({
           </ul>
         </>
       )}
-    </div>
-  );
-}
-
-/** The links the last sync did not update, named before the dialog closes (AC 8). */
-function LeftBehind({ links }: Readonly<{ links: readonly NotUpdatedLink[] }>) {
-  return (
-    <div role="group" aria-label="Link yang tidak diperbarui">
-      <h3 className="text-[13px] font-bold">
-        {links.length} link tidak diperbarui, Finalize memakai angka yang tersimpan.
-      </h3>
-      <ul className="flex flex-col gap-1 text-[13px]">
-        {links.map((link) => (
-          <li key={`${link.contentId}:${link.platform}`}>
-            {link.contentName} · {PLATFORM_LABELS[link.platform]} ·{" "}
-            <span>{DATA_STATE_LABELS[link.state]}</span>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }
