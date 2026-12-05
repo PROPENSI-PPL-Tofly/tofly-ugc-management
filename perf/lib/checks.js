@@ -82,9 +82,17 @@ export function parseContentDisposition(value) {
   return null;
 }
 
-/** The export's filename from a response header map, read case-insensitively. */
+/**
+ * The export's filename from a response's headers. Accepts both a plain header map (k6's
+ * `res.headers`) and a `Headers` instance (what `fetch` returns), because the pure layer is
+ * exercised over real `fetch` as well as k6.
+ */
 export function exportFilename(headers) {
-  if (!isObject(headers)) return null;
+  if (!headers) return null;
+  if (typeof headers.get === "function") {
+    return parseContentDisposition(headers.get("content-disposition"));
+  }
+  if (typeof headers !== "object") return null;
   const key = Object.keys(headers).find((name) => name.toLowerCase() === "content-disposition");
   return key ? parseContentDisposition(headers[key]) : null;
 }
