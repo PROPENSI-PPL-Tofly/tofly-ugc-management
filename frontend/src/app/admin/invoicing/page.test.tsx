@@ -124,7 +124,7 @@ describe("Pembayaran page", () => {
   it("lists the creators with their amounts and where the invoice stands", async () => {
     await renderPage();
 
-    expect(screen.getByText("Rangga Pratama")).toBeInTheDocument();
+    expect(screen.getByText("Rangga Pratama · Periode 1")).toBeInTheDocument();
     expect(screen.getByText("Kontrak Aktif")).toBeInTheDocument();
     expect(screen.getByText("Rp5.000.000")).toBeInTheDocument();
     expect(screen.getByText("− Rp250.000")).toBeInTheDocument();
@@ -204,7 +204,7 @@ describe("Pembayaran page", () => {
     await renderPage();
 
     expect(
-      screen.getByRole("button", { name: "Fixed Rate Rangga Pratama: Rp5.000.000, lihat rincian" }),
+      screen.getByRole("button", { name: "Fixed Rate Rangga Pratama · Periode 1: Rp5.000.000, lihat rincian" }),
     ).toBeInTheDocument();
   });
 

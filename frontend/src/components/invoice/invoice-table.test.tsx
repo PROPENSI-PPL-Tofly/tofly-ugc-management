@@ -115,7 +115,7 @@ describe("InvoiceTable", () => {
   it("names the creator, and says where their contract stands under it", () => {
     render(<InvoiceTable rows={[FULL]} />);
 
-    expect(screen.getByText("Rangga Pratama")).toBeInTheDocument();
+    expect(screen.getByText("Rangga Pratama · Periode 1")).toBeInTheDocument();
     expect(screen.getByText("Kontrak Aktif")).toBeInTheDocument();
   });
 
@@ -130,7 +130,7 @@ describe("InvoiceTable", () => {
     );
 
     expect(screen.getAllByRole("row")).toHaveLength(3);
-    expect(screen.getByText("Rangga Pratama")).toBeInTheDocument();
+    expect(screen.getByText("Rangga Pratama · Periode 1")).toBeInTheDocument();
     expect(screen.getByText("Rangga Pratama · Periode 2")).toBeInTheDocument();
   });
 
@@ -296,13 +296,13 @@ describe("InvoiceTable", () => {
       expect(screen.getByRole("table")).toHaveClass("max-lg:block");
       expect(head).toHaveClass("max-lg:sr-only");
       expect(body).toHaveClass("max-lg:flex", "max-lg:flex-col", "max-lg:gap-3");
-      expect(rowOf("Rangga Pratama")).toHaveClass("max-lg:rounded-(--radius-panel)", "max-lg:border");
+      expect(rowOf("Rangga Pratama · Periode 1")).toHaveClass("max-lg:rounded-(--radius-panel)", "max-lg:border");
     });
 
     it("names every amount and the invoice status by their columns", () => {
       render(<InvoiceTable rows={[FULL]} onOpen={vi.fn()} />);
 
-      const cells = within(rowOf("Rangga Pratama")).getAllByRole("cell");
+      const cells = within(rowOf("Rangga Pratama · Periode 1")).getAllByRole("cell");
       expect(cells.map((cell) => cell.dataset.label ?? null)).toEqual([
         null,
         "Fixed Rate",
@@ -317,7 +317,7 @@ describe("InvoiceTable", () => {
     it("sets each label against its amount, and the total apart as the sum", () => {
       render(<InvoiceTable rows={[FULL]} />);
 
-      const cells = within(rowOf("Rangga Pratama")).getAllByRole("cell");
+      const cells = within(rowOf("Rangga Pratama · Periode 1")).getAllByRole("cell");
       for (const amount of cells.slice(1, 6)) {
         expect(amount).toHaveClass("max-lg:flex", "max-lg:justify-between");
       }
@@ -328,7 +328,7 @@ describe("InvoiceTable", () => {
     it("lets a long creator name wrap in a card instead of cutting it off", () => {
       render(<InvoiceTable rows={[FULL]} />);
 
-      expect(screen.getByText("Rangga Pratama")).toHaveClass("truncate", "max-lg:whitespace-normal");
+      expect(screen.getByText("Rangga Pratama · Periode 1")).toHaveClass("truncate", "max-lg:whitespace-normal");
     });
 
 
@@ -459,7 +459,7 @@ describe("InvoiceTable", () => {
     render(<InvoiceTable rows={[FULL]} />);
 
     const total = screen.getAllByRole("cell").find((cell) => cell.textContent?.startsWith("Total"))!;
-    const tip = within(total).getByRole("button", { name: "Info rumus Total Rangga Pratama" });
+    const tip = within(total).getByRole("button", { name: "Info rumus Total Rangga Pratama · Periode 1" });
     expect(tip).toHaveAccessibleDescription(TOTAL_FORMULA);
     expect(tip.closest(".lg\\:hidden")).not.toBeNull();
   });
@@ -497,7 +497,7 @@ describe("InvoiceTable", () => {
       const onOpen = vi.fn();
       render(<InvoiceTable rows={[FULL]} onOpen={onOpen} />);
 
-      const name = screen.getByRole("button", { name: "Rangga Pratama" });
+      const name = screen.getByRole("button", { name: "Rangga Pratama · Periode 1" });
       expect(name).toHaveAttribute("aria-haspopup", "dialog");
       fireEvent.click(name);
 
@@ -521,17 +521,17 @@ describe("InvoiceTable", () => {
       const onOpen = vi.fn();
       render(<InvoiceTable rows={[FULL]} onOpen={onOpen} />);
 
-      fireEvent.click(within(rowOf("Rangga Pratama")).getAllByRole("cell")[6]);
+      fireEvent.click(within(rowOf("Rangga Pratama · Periode 1")).getAllByRole("cell")[6]);
 
       expect(onOpen).toHaveBeenCalledExactlyOnceWith(FULL);
-      expect(rowOf("Rangga Pratama")).toHaveClass("cursor-pointer");
+      expect(rowOf("Rangga Pratama · Periode 1")).toHaveClass("cursor-pointer");
     });
 
     it("leaves the row plain where nothing opens", () => {
       render(<InvoiceTable rows={[FULL]} />);
 
-      expect(rowOf("Rangga Pratama")).not.toHaveClass("cursor-pointer");
-      expect(screen.queryByRole("button", { name: "Rangga Pratama" })).toBeNull();
+      expect(rowOf("Rangga Pratama · Periode 1")).not.toHaveClass("cursor-pointer");
+      expect(screen.queryByRole("button", { name: "Rangga Pratama · Periode 1" })).toBeNull();
     });
   });
 
@@ -559,10 +559,10 @@ describe("InvoiceTable", () => {
         screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("checkbox", { name: "Pilih Rangga Pratama" }),
+        screen.getByRole("checkbox", { name: "Pilih Rangga Pratama · Periode 1" }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("checkbox", { name: "Pilih Dimas Aji" }),
+        screen.getByRole("checkbox", { name: "Pilih Dimas Aji · Periode 1" }),
       ).toBeInTheDocument();
       expect(
         container.querySelector("col.w-10")?.className.split(" ")[0],
@@ -575,7 +575,7 @@ describe("InvoiceTable", () => {
       render(<InvoiceTable rows={[FULL]} selection={selection()} />);
 
       const header = screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" });
-      const row = screen.getByRole("checkbox", { name: "Pilih Rangga Pratama" });
+      const row = screen.getByRole("checkbox", { name: "Pilih Rangga Pratama · Periode 1" });
 
       expect(row.className).toBe(header.className);
       expect(row.closest("label")?.className).toContain("min-h-11");
@@ -586,7 +586,7 @@ describe("InvoiceTable", () => {
       const picked = selection();
       render(<InvoiceTable rows={[FULL, WAITING]} selection={picked} onOpen={vi.fn()} />);
 
-      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama · Periode 1" }));
       fireEvent.click(screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" }));
 
       expect(picked.onToggle).toHaveBeenCalledWith(FULL.contractId);
@@ -601,11 +601,11 @@ describe("InvoiceTable", () => {
       const picked = selection([FULL.contractId]);
       render(<InvoiceTable rows={[FULL, WAITING]} selection={picked} onOpen={onOpen} />);
 
-      const one = screen.getByRole("checkbox", { name: "Pilih Rangga Pratama" });
+      const one = screen.getByRole("checkbox", { name: "Pilih Rangga Pratama · Periode 1" });
       const all = screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" });
       expect(one).toBeChecked();
       expect(all).toHaveProperty("indeterminate", true);
-      expect(screen.getByRole("checkbox", { name: "Pilih Dimas Aji" })).not.toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "Pilih Dimas Aji · Periode 1" })).not.toBeChecked();
 
       fireEvent.click(one);
       expect(onOpen).not.toHaveBeenCalled();

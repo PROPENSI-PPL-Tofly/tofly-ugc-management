@@ -64,7 +64,7 @@ describe("BreakdownAmount", () => {
     renderAmount("fixed");
 
     expect(screen.getByRole("button")).toHaveAccessibleName(
-      "Fixed Rate Rangga Pratama: Rp1.000.000, lihat rincian",
+      "Fixed Rate Rangga Pratama · Periode 1: Rp1.000.000, lihat rincian",
     );
   });
 
@@ -115,7 +115,7 @@ describe("BreakdownAmount", () => {
 
     const button = screen.getByRole("button");
     expect(button).toHaveTextContent("Menunggu data");
-    expect(button).toHaveAccessibleName("Bonus Rangga Pratama: Menunggu data, lihat rincian");
+    expect(button).toHaveAccessibleName("Bonus Rangga Pratama · Periode 1: Menunggu data, lihat rincian");
     expect(screen.queryByText("Rp0")).not.toBeInTheDocument();
 
     fireEvent.click(button);
