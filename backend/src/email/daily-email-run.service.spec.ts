@@ -2,6 +2,11 @@ import { Logger } from '@nestjs/common';
 import type { LoggedEmail } from './email-log-store.js';
 import type { EmailEvent } from './email-notifier.js';
 import { DailyEmailRun, type DailyEmailClient } from './daily-email-run.service.js';
+import { monitored } from '../monitoring/security-events.js';
+
+vi.mock('../monitoring/security-events.js', () => ({
+  monitored: vi.fn((_name: string, _attributes: unknown, work: () => Promise<unknown>) => work()),
+}));
 
 // 01:00 UTC is 08:00 WIB on 25 Nov, when Cloud Scheduler starts the run.
 const NOW = new Date('2026-11-25T01:00:00.000Z');
@@ -143,6 +148,20 @@ describe('DailyEmailRun', () => {
     const { run } = setup({ failed: [FAILED, FAILED], due: [content(), content()], resent: false });
 
     await expect(run.run()).resolves.toEqual({ retried: 2, resent: 0, reminded: 2, closed: 0 });
+  });
+
+  // OWASP A09:2025: each 08:00 run is one span in Sentry Performance, so a run that stops or
+  // slows down shows there, labelled with the Jakarta day it ran for.
+  it('times each run as one email.daily_run span, and still answers what it did', async () => {
+    const { run } = setup({ due: [] });
+
+    await expect(run.run()).resolves.toEqual({ retried: 0, resent: 0, reminded: 0, closed: 0 });
+
+    expect(monitored).toHaveBeenCalledExactlyOnceWith(
+      'email.daily_run',
+      { 'email_run.day': '2026-11-25' },
+      expect.any(Function),
+    );
   });
 
   it('runs on the current time when no clock is given', async () => {
