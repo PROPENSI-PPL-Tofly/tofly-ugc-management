@@ -18,6 +18,10 @@ function contentSecurityPolicy(nonce: string): string {
     `style-src 'self' ${dev ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
     // A revision note's screenshot redirects to a signed link on the storage bucket (PBI-34).
     "img-src 'self' blob: data: https://storage.googleapis.com",
+    // Workers start only from our own origin or a blob: URL, which is how Sentry Replay starts
+    // its compression worker. Without this, script-src's 'strict-dynamic' let a script start one
+    // from any URL, data: included (ZAP 10055).
+    "worker-src 'self' blob:",
     "font-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",

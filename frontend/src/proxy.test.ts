@@ -31,8 +31,8 @@ describe("proxy", () => {
     expect(csp).toContain("img-src 'self' blob: data: https://storage.googleapis.com;");
   });
 
-  // ZAP 10055 flagged a CSP with no worker-src: workers fell back to script-src, which never
-  // allows the blob: worker Sentry Replay compresses its recordings in.
+  // ZAP 10055 flagged a CSP with no worker-src: workers fell back to script-src, whose
+  // 'strict-dynamic' let a script start one from a data: URL too.
   it("lets a worker start only from our own origin or a blob: URL, as Sentry Replay's compression worker does", () => {
     const csp = headersFor().get("content-security-policy") ?? "";
 
