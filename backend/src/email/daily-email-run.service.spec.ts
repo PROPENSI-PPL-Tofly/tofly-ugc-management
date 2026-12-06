@@ -248,4 +248,12 @@ describe('DailyEmailRun, review follow-ups', () => {
 
     await expect(run.run()).resolves.toMatchObject({ reminded: 1 });
   });
+
+  // Found by mutation testing: no test let a retry go out, so counting it down passed them all.
+  it('counts only the retries that went out', async () => {
+    const { notifier, run } = setup({ failed: [FAILED, FAILED], due: [] });
+    notifier.retry.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await expect(run.run()).resolves.toMatchObject({ retried: 2, resent: 1 });
+  });
 });
