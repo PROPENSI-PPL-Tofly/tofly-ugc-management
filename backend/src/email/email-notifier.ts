@@ -1,5 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import { PortNotReady } from '../auth/google/unready-ports.js';
+import { reportDeliveryFailure } from '../monitoring/security-events.js';
 import type { EmailLogStore, LoggedEmail } from './email-log-store.js';
 import type { EmailSender } from './email-sender.js';
 import type { EmailTemplates } from './email-templates.js';
@@ -132,6 +133,9 @@ export class EmailNotifier {
       const kind = this.warn(template, error);
       // A sent email is never marked failed, or the 08:00 run would send it twice.
       if (!sent) {
+        // OWASP A09:2025: Sentry hears of an email that did not leave, so an alert can fire before a
+        // creator says they never got it. A port not set up yet tried nothing, so it stays quiet.
+        if (!(error instanceof PortNotReady)) reportDeliveryFailure(`email.${template}`, error);
         // Templates or SMTP not set up yet: nothing was attempted, so no attempt is used up.
         const marking =
           error instanceof PortNotReady

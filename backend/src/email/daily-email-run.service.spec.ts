@@ -153,6 +153,7 @@ describe('DailyEmailRun', () => {
   // OWASP A09:2025: each 08:00 run is one span in Sentry Performance, so a run that stops or
   // slows down shows there, labelled with the Jakarta day it ran for.
   it('times each run as one email.daily_run span, and still answers what it did', async () => {
+    vi.mocked(monitored).mockClear();
     const { run } = setup({ due: [] });
 
     await expect(run.run()).resolves.toEqual({ retried: 0, resent: 0, reminded: 0, closed: 0 });
