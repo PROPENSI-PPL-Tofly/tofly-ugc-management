@@ -46,4 +46,9 @@ describe("the k6 scenario configuration", () => {
     const reported = thresholdsFor({ enforce: false, budget: 600, endpoint: "admin_dashboard" });
     assert.deepEqual(reported, {});
   });
+
+  it("refuses a profile it has no shape for rather than guessing one", () => {
+    assert.throws(() => scenarioConfig("nope"), /unknown profile/);
+    assert.throws(() => scenarioConfig(undefined), /unknown profile/);
+  });
 });

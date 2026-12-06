@@ -11,7 +11,10 @@ import {
 
 describe("the load profile's virtual users", () => {
   it("shares exactly one profile's worth of traffic between the flows", () => {
-    assert.equal(mixSum(), 1);
+    // A distribution's shares sum to 1, but 0.3 + 0.15 + 0.2 + 0.2 + 0.1 + 0.05 in binary
+    // floating point is 0.9999999999999999 — the invariant is "one within float error", not
+    // bitwise equality.
+    assert.ok(Math.abs(mixSum() - 1) < 1e-9);
   });
 
   it("derives each flow's peak VUs from the profile total so a scenario never exceeds its budget", () => {
@@ -50,8 +53,11 @@ describe("the load profile's virtual users", () => {
     for (const name of ["smoke", "load", "stress", "spike", "soak"]) {
       assert.ok(PROFILE_TOTAL_VUS[name] >= 6);
     }
-    assert.throws(() => vuShares(30, { unknown: 1, also_unknown: 2 }));
-    assert.throws(() => vuShares(0, FLOW_MIX));
+    assert.throws(() => vuShares(30, { unknown: 1, also_unknown: 2 }), /same flows/);
+    assert.throws(() => vuShares(0, FLOW_MIX), /positive whole number/);
+    // A mix that names the right flows but does not sum to one is still not a distribution.
+    assert.throws(() => vuShares(30, { ...FLOW_MIX, bulk_export: 0.5 }), /sum to exactly 1/);
+    assert.throws(() => vuShares(4), /at least one/);
   });
 });
 

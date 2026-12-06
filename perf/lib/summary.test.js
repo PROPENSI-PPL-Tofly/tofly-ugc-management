@@ -77,4 +77,11 @@ describe("the run report", () => {
     assert.deepEqual(thresholdsFailed({ a: { ok: true }, b: { ok: true } }), []);
     assert.deepEqual(thresholdsFailed({ a: { ok: true }, b: { ok: false } }), ["b"]);
   });
+
+  it("treats no threshold map as no failures and a missing result as a failure", () => {
+    assert.deepEqual(thresholdsFailed(null), []);
+    assert.deepEqual(thresholdsFailed(undefined), []);
+    assert.deepEqual(thresholdsFailed({ a: {} }), ["a"]);
+    assert.deepEqual(thresholdsFailed({ a: null }), ["a"]);
+  });
 });

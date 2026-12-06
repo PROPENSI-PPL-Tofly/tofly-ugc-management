@@ -60,12 +60,23 @@ describe("collecting a run over HTTP", () => {
   it("reads an export's filename out of the response headers", async () => {
     const [result] = await collectRun({
       fetchImpl: stubFetch(200, {}, { "content-disposition": 'attachment; filename="Rekap.zip"' }),
-      plans: bulkExportPlan(BASE, [10]),
+      plans: [bulkExportPlan(BASE, [10])],
       cookie: "s=1",
     });
 
     assert.equal(result.filename, "Rekap.zip");
     assert.deepEqual(result.problems, []);
+  });
+
+  it("reports an export that named no file as a problem", async () => {
+    const [result] = await collectRun({
+      fetchImpl: stubFetch(200, {}),
+      plans: [bulkExportPlan(BASE, [10])],
+      cookie: "s=1",
+    });
+
+    assert.equal(result.filename, null);
+    assert.ok(result.problems.some((p) => p.includes("export did not name a file")));
   });
 
   it("reports the cookie it sent so a run can prove it was authenticated", async () => {
@@ -77,5 +88,73 @@ describe("collecting a run over HTTP", () => {
 
     await collectRun({ fetchImpl, plans: [dashboardAdminPlan(BASE)], cookie: "__session=abc" });
     assert.equal(seenCookie, "__session=abc");
+  });
+
+  it("judges a resilience probe by its expected status, not by 200", async () => {
+    const probe = [
+      {
+        method: "GET",
+        url: `${BASE}/admin/dashboard`,
+        tags: { flow: "resilience", endpoint: "admin_dashboard" },
+        expect: { status: [401, 403] },
+      },
+    ];
+
+    const denied = await collectRun({
+      fetchImpl: stubFetch(401, {}),
+      plans: [probe],
+      cookie: "s=1",
+    });
+    assert.deepEqual(denied[0].problems, []);
+
+    const leaked = await collectRun({
+      fetchImpl: stubFetch(200, {}),
+      plans: [probe],
+      cookie: "s=1",
+    });
+    assert.ok(leaked[0].problems.some((p) => p.includes("status 200")));
+  });
+
+  it("treats a body that is not JSON as absent rather than crashing", async () => {
+    const notJson = async () => ({
+      status: 200,
+      headers: {},
+      text: async () => "<html>oops</html>",
+    });
+
+    const results = await collectRun({
+      fetchImpl: notJson,
+      plans: [dashboardAdminPlan(BASE)],
+      cookie: "s=1",
+    });
+    // A dashboard answer that is not JSON has no KPIs to read, so it is named as a problem.
+    assert.ok(results[0].problems.some((p) => p.includes("not an object")));
+  });
+
+  it("runs a plain read with no expectation as just its status", async () => {
+    const plain = [
+      {
+        method: "GET",
+        url: `${BASE}/contents`,
+        tags: { flow: "calendar_burst", endpoint: "content_list" },
+      },
+    ];
+
+    const results = await collectRun({
+      fetchImpl: stubFetch(200, GOOD_BODY),
+      plans: [plain],
+      cookie: "s=1",
+    });
+    assert.deepEqual(results[0].problems, []);
+    assert.equal(results[0].filename, null);
+  });
+
+  it("names a non-200 on an expected-200 request as a problem", async () => {
+    const results = await collectRun({
+      fetchImpl: stubFetch(500, GOOD_BODY),
+      plans: [dashboardAdminPlan(BASE)],
+      cookie: "s=1",
+    });
+    assert.ok(results[0].problems.some((p) => p.includes("status 500")));
   });
 });

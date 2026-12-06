@@ -47,9 +47,17 @@ describe("the latency budgets", () => {
   it("refuses a negative budget and a malformed file rather than trusting them", () => {
     assert.throws(() =>
       parseBudgets({ local: { "load-100000": { dashboard_admin: { p95: -1 } } } }),
+      /non-negative p95/,
     );
-    assert.throws(() => parseBudgets("not an object"));
+    assert.throws(() => parseBudgets("not an object"), /object of machine classes/);
     assert.throws(() => parseBudgets({ local: { "load-100000": { dashboard_admin: {} } } }));
+  });
+
+  it("refuses a class that maps no sizes and a size that maps no scenarios", () => {
+    assert.throws(() => parseBudgets({ local: null }), /must map profile sizes/);
+    assert.throws(() => parseBudgets({ local: "nope" }), /must map profile sizes/);
+    assert.throws(() => parseBudgets({ local: { "load-100000": null } }), /must map scenarios/);
+    assert.throws(() => parseBudgets({ local: { "load-100000": "nope" } }), /must map scenarios/);
   });
 
   it("keeps the file it ships valid", () => {

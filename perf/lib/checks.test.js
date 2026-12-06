@@ -24,9 +24,10 @@ describe("the dashboard answer", () => {
   });
 
   it("keeps a null on a zero denominator instead of calling it a problem", () => {
-    // engagementRate.previous is null in BODY: a rate with no previous window reads "—", and
-    // the validator must not demand a number the API can honestly leave out.
-    assert.deepEqual(dashboardProblems(BODY), []);
+    // A rate with no previous window has a null value, and the validator must accept it rather
+    // than demand a number the API can honestly leave out.
+    const zeroDenominator = { ...BODY, kpis: { ...KPIS, engagementRate: { value: null, previous: 5 } } };
+    assert.deepEqual(dashboardProblems(zeroDenominator), []);
   });
 
   it("names the field that is missing or unusable rather than the whole body", () => {
@@ -69,6 +70,17 @@ describe("the export's filename", () => {
       parseContentDisposition("attachment; filename*=UTF-8''Rekap_Invoice_20261121.xlsx"),
       "Rekap_Invoice_20261121.xlsx",
     );
+    // A malformed escape cannot be decoded, so it falls through rather than throwing.
+    assert.equal(parseContentDisposition("attachment; filename*=UTF-8''%E0%A4%A"), null);
+    // An extended name that decodes to nothing also falls through instead of returning "".
+    assert.equal(parseContentDisposition("attachment; filename*=UTF-8''\"\""), null);
+  });
+
+  it("reads a bare filename token with no quotes", () => {
+    assert.equal(parseContentDisposition("attachment; filename=bare.zip"), "bare.zip");
+    // An empty bare token names nothing, so it falls back rather than inventing "".
+    assert.equal(parseContentDisposition('attachment; filename=""'), null);
+    assert.equal(parseContentDisposition("attachment; filename=; other=1"), null);
   });
 
   it("falls back to a null name rather than inventing one when the header is absent", () => {
@@ -84,5 +96,20 @@ describe("the export's filename", () => {
     );
     assert.equal(exportFilename({}), null);
     assert.equal(exportFilename(null), null);
+  });
+
+  it("reads the header out of a fetch Headers object as well as a plain map", () => {
+    // A real fetch Headers is case-insensitive, exactly what exportFilename's `.get` path meets.
+    assert.equal(
+      exportFilename(new Headers({ "content-disposition": 'attachment; filename="b.zip"' })),
+      "b.zip",
+    );
+    // A Headers-like object with no Content-Disposition still answers nothing.
+    assert.equal(exportFilename(new Headers()), null);
+  });
+
+  it("ignores a header source that is neither a map nor a Headers object", () => {
+    assert.equal(exportFilename(42), null);
+    assert.equal(exportFilename("content-disposition"), null);
   });
 });
