@@ -111,6 +111,38 @@ describe('instrument.ts — Sentry boot wiring', () => {
     });
   });
 
+  // The 08:00 email run is one request a day, so it is kept every time: each run reaches Sentry
+  // Performance instead of 1 in 10. Sentry names a request span only "POST", so the rule reads the
+  // path, which never carries the query string.
+  it('keeps every 08:00 email run in production, and samples every other request lightly', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+
+    await loadInstrument();
+
+    const { tracesSampler } = vi.mocked(init).mock.calls[0][0]!;
+    const sample = (path: string) =>
+      tracesSampler!({
+        name: 'POST',
+        attributes: { 'url.path': path },
+        inheritOrSampleWith: (rate) => rate,
+      });
+    expect(sample('/internal/email-run')).toBe(1);
+    expect(sample('/contents')).toBe(0.1);
+    expect(sample('/internal/email-run/extra')).toBe(0.1);
+  });
+
+  it('keeps every request in development, the email run included', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+
+    await loadInstrument();
+
+    const { tracesSampler } = vi.mocked(init).mock.calls[0][0]!;
+    const sample = (path: string) =>
+      tracesSampler!({ name: 'POST', attributes: { 'url.path': path }, inheritOrSampleWith: (rate) => rate });
+    expect(sample('/internal/email-run')).toBe(1);
+    expect(sample('/contents')).toBe(1);
+  });
+
   it('labels the environment as development when NODE_ENV is unset', async () => {
     vi.stubEnv('NODE_ENV', undefined as unknown as string);
 
