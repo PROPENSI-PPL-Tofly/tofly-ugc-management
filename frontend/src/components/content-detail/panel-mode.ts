@@ -15,3 +15,27 @@ export type HandInKind = MyTaskAction | LinkEdit;
 export function isLinkEdit(kind: HandInKind): kind is LinkEdit {
   return kind.startsWith("link:");
 }
+
+/**
+ * What the panel is doing beside showing the content: one mode at a time. A note form, a hand-in,
+ * the edit form and the delete question used to be four flags, which could say two at once; the
+ * app never shows two, and now the panel cannot hold two either.
+ */
+export type PanelMode =
+  | { readonly kind: "viewing" }
+  | { readonly kind: "noteForm"; readonly form: FormKind }
+  | { readonly kind: "handingIn"; readonly handIn: HandInKind }
+  | { readonly kind: "editing" }
+  | { readonly kind: "askingDelete" };
+
+export const VIEWING: PanelMode = { kind: "viewing" };
+export const EDITING: PanelMode = { kind: "editing" };
+export const ASKING_DELETE: PanelMode = { kind: "askingDelete" };
+
+export function noteFormFor(form: FormKind): PanelMode {
+  return { kind: "noteForm", form };
+}
+
+export function handInFor(handIn: HandInKind): PanelMode {
+  return { kind: "handingIn", handIn };
+}
