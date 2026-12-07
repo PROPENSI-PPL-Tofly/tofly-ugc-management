@@ -414,6 +414,30 @@ describe('checkRateFormula', () => {
         });
       });
 
+      // Every tier is checked, not just one: a valid tier beside a bad one still fails.
+      it.each([
+        [
+          'a fractional tier after a whole one',
+          [
+            { threshold: 100, bonus: 1000 },
+            { threshold: 200.5, bonus: 2000 },
+          ],
+          'Minimum dan bonus harus angka bulat.',
+        ],
+        [
+          'a tier past 999.999.999 after one within it',
+          [
+            { threshold: 100, bonus: 1000 },
+            { threshold: MAX_TIER_AMOUNT + 1, bonus: 2000 },
+          ],
+          'Angka terlalu besar.',
+        ],
+      ])('rejects %s', (_, value, message) => {
+        expect(errorsFor(withTiers(value))).toEqual({
+          [INSTAGRAM_TIERS]: message,
+        });
+      });
+
       it('rejects two tiers with the same minimum', () => {
         expect(
           errorsFor(
