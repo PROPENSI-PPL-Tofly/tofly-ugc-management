@@ -19,7 +19,7 @@ import { checkRequestBody } from './request-body.js';
 export const CODE_REQUEST = 'CODE_REQUEST';
 
 /** One answer for every address, registered or not (PBI-39). */
-export const CODE_SENT_MESSAGE =
+const CODE_SENT_MESSAGE =
   'Kalau email kamu terdaftar, kode sudah dikirim.';
 
 @Controller('auth/email')

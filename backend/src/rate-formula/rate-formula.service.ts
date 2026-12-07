@@ -18,7 +18,7 @@ import type { PerformanceBonusTier, RateFormula } from './rate-formula.js';
  * Each platform's metric and tiers as GET and PUT /rate-formula answer them. A platform nobody
  * has picked a metric for answers null, never a default metric.
  */
-export type StoredPerformanceBonus = Record<
+type StoredPerformanceBonus = Record<
   social_platform,
   { metric: performance_metric | null; tiers: PerformanceBonusTier[] }
 >;
@@ -46,7 +46,7 @@ export type RateFormulaView =
  * The columns of the rate_formula row the service reads. The amounts are unconstrained numeric,
  * so the database can refuse a fraction instead of rounding it; Prisma reads them as Decimal.
  */
-export interface RateFormulaRow {
+interface RateFormulaRow {
   specific_bonus: Prisma.Decimal;
   late_penalty_per_day: Prisma.Decimal;
   max_penalty_days: Prisma.Decimal | null;
@@ -54,13 +54,13 @@ export interface RateFormulaRow {
 }
 
 /** A performance_bonus_metrics row. */
-export interface PerformanceBonusMetricRow {
+interface PerformanceBonusMetricRow {
   platform: social_platform;
   metric: performance_metric;
 }
 
 /** The columns of a performance_bonus_tiers row the service reads. */
-export interface PerformanceBonusTierRow {
+interface PerformanceBonusTierRow {
   platform: social_platform;
   position: number;
   threshold: Prisma.Decimal;

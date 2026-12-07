@@ -5,7 +5,7 @@ export interface VideoSubmission {
   videoLink: string;
 }
 
-export const MAX_VIDEO_LINK_LENGTH = 2048;
+const MAX_VIDEO_LINK_LENGTH = 2048;
 
 const WEB_PROTOCOLS = ['http:', 'https:'] as const;
 

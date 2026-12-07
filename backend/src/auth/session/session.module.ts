@@ -13,7 +13,7 @@ import {
   type SessionRepository,
 } from './session.service.js';
 
-export const SESSION_CONFIG = 'SESSION_CONFIG';
+const SESSION_CONFIG = 'SESSION_CONFIG';
 
 @Global()
 @Module({

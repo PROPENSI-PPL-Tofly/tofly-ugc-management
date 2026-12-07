@@ -17,7 +17,7 @@ export interface ContentEventRecord {
   event_data: Prisma.JsonValue;
 }
 
-export type ContentEventType =
+type ContentEventType =
   | 'Scheduled'
   | 'Draft Submitted'
   | 'Revision Requested'
@@ -26,7 +26,7 @@ export type ContentEventType =
   | 'Link Replaced'
   | 'Creator Comment';
 
-export type ContentEventActorRole = 'admin' | 'creator';
+type ContentEventActorRole = 'admin' | 'creator';
 
 interface ContentEventBase<
   TType extends ContentEventType,
@@ -55,7 +55,7 @@ export type ContentEventInput =
     >
   | ContentEventBase<'Creator Comment', { comment: string }>;
 
-export type ContentEventOrder = readonly [
+type ContentEventOrder = readonly [
   { occurred_at: 'desc' },
   { id: 'desc' },
 ];

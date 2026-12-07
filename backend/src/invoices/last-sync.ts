@@ -9,7 +9,7 @@ import type { FrozenPerformanceLinkDto } from './frozen-links.js';
 export const LAST_SYNC = Symbol('LAST_SYNC');
 
 /** How the last sync ended: answered, rejected, or still running when the 20 s ran out. */
-export type LastSyncStatus = 'done' | 'failed' | 'timed_out';
+type LastSyncStatus = 'done' | 'failed' | 'timed_out';
 
 export interface LastSyncResult {
   status: LastSyncStatus;
@@ -26,7 +26,7 @@ export interface LastSync {
 }
 
 /** A link the last sync did not update, as Finalize names it to the admin (AC 8). */
-export interface NotUpdatedLinkDto {
+interface NotUpdatedLinkDto {
   contentId: string;
   contentName: string;
   platform: social_platform;

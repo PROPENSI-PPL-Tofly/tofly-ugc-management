@@ -28,7 +28,7 @@ export interface PerformanceBonusTier {
 }
 
 /** One platform's metric and its tiers, in threshold order. */
-export interface PlatformPerformanceBonus {
+interface PlatformPerformanceBonus {
   metric: performance_metric;
   tiers: PerformanceBonusTier[];
 }
@@ -42,7 +42,7 @@ export interface RateFormula {
 }
 
 /** Keyed by field path, so the form can show each error under its input. */
-export type RateFormulaErrors = Partial<Record<string, string>>;
+type RateFormulaErrors = Partial<Record<string, string>>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

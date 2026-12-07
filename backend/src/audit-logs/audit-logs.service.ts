@@ -18,7 +18,7 @@ import type {
 } from './dto/audit-log.dto.js';
 
 // PBI-23 AC 17: rows a page, set here and never by the request.
-export const AUDIT_LOG_PAGE_SIZE = 20;
+const AUDIT_LOG_PAGE_SIZE = 20;
 
 // Newest first; the id keeps entries of the same moment in one order across pages.
 const NEWEST_FIRST: Prisma.audit_logsOrderByWithRelationInput[] = [

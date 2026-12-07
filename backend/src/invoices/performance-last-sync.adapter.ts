@@ -10,12 +10,12 @@ import {
 import type { LastSync, LastSyncResult } from './last-sync.js';
 
 /** How long Finalize waits for its last sync: 27.4's own limit for a contract's run (AC 7). */
-export const FINALIZE_SYNC_DEADLINE_MS = CONTRACT_DEADLINE_MS;
+const FINALIZE_SYNC_DEADLINE_MS = CONTRACT_DEADLINE_MS;
 
 /** The part of 27.4's sync the adapter calls. */
 export type ContractSync = Pick<PerformanceSyncService, 'syncContract'>;
 
-export const LAST_SYNC_LOG = Symbol('LAST_SYNC_LOG');
+const LAST_SYNC_LOG = Symbol('LAST_SYNC_LOG');
 
 export interface LastSyncLog {
   warn(message: string): void;
