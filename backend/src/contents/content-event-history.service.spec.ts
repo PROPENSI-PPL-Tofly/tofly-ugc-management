@@ -438,6 +438,16 @@ describe('ContentEventHistoryService.record refusals', () => {
     });
   });
 
+  it.each(['toString', 'constructor', 7])(
+    'refuses %j as an event type, though every object has a property by that name',
+    async (event_type) => {
+      expect(await refusal({ ...VALID_WRITES[0], event_type })).toEqual({
+        message: MESSAGE,
+        errors: { event_type: 'Jenis event tidak didukung' },
+      });
+    },
+  );
+
   it('names only event_data when a supported type carries no object', async () => {
     expect(
       await refusal({ ...VALID_WRITES[1], event_data: 'draft-2' }),
