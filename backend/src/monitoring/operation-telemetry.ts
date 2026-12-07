@@ -84,7 +84,10 @@ export function traced<T>(
       result = await work();
     } catch (error) {
       const type = errorType(error);
-      markSpan({ 'monitoring.outcome': 'error', 'monitoring.error_type': type });
+      markSpan({
+        'monitoring.outcome': 'error',
+        'monitoring.error_type': type,
+      });
       safely(() => settle.failed?.(type, elapsedSince(started)));
       throw error;
     }
