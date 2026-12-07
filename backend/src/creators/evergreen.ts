@@ -2,9 +2,11 @@
 // deadlines the server accepts. Nothing here touches Nest or Prisma, so every rule is tested
 // without a database and the persistence code only has to wire the results together.
 
-// DeadlineWindow formats with readableDay from here; both only call each other inside functions,
-// so the import cycle resolves before either is used.
 import { DeadlineWindow } from '../deadline-buffer/deadline-window.js';
+
+// readableDay lives in its own file so DeadlineWindow can use it without importing this one.
+// Re-exported, so every caller keeps importing it from here.
+export { readableDay } from './readable-day.js';
 
 /**
  * `Evg_<sequence>_<Creator Name>_DDMMYYYY`, the product's naming rule for Evergreen content:
@@ -87,18 +89,6 @@ export function jakartaDay(now: Date): string {
 // DateTimeFormat constructed per call showed as 89.6% of the day-formatting workload's CPU in
 // scripts/bench/profile-workload.mjs (see docs/perf/profiling-notes.md).
 const JAKARTA_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' });
-
-const READABLE_DAY = new Intl.DateTimeFormat('id-ID', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
-
-/** A YYYY-MM-DD day as admins read it in a message, e.g. "3 Okt 2026". */
-export function readableDay(day: string): string {
-  return READABLE_DAY.format(new Date(`${day}T00:00:00Z`));
-}
 
 /** Today in Jakarta as midnight UTC, the form Postgres `date` columns arrive in, for day-wise comparisons. */
 export function jakartaMidnight(now: Date): Date {

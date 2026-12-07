@@ -3,7 +3,7 @@
 // end − buffer. Every deadline touchpoint asks a window instead of computing either line itself, so
 // the two lines can never be drawn with different buffers (OWASP A08:2025).
 
-import { readableDay } from '../creators/evergreen.js';
+import { readableDay } from '../creators/readable-day.js';
 
 // PBI-23 AC 20: a whole number of days from 1 to 14, 5 until a Super Admin changes it.
 export const MIN_BUFFER_DAYS = 1;
