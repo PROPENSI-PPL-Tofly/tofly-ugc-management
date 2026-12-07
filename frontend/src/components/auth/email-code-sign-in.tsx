@@ -16,7 +16,7 @@ import { useCountdown } from "./use-countdown";
 import { useFirstBoxFocus } from "./use-first-box-focus";
 
 /** AC: "Kirim Ulang" unlocks this long after a code was sent. */
-export const RESEND_AFTER_SECONDS = 60;
+const RESEND_AFTER_SECONDS = 60;
 
 const NOTICE =
   "rounded-(--radius-control) border border-green-wash bg-green-wash px-3 py-2 text-[13px] text-green-ink";
