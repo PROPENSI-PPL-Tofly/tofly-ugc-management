@@ -2025,3 +2025,87 @@ describe("withAddedFollowUp", () => {
   });
 });
 
+// Pinned before the panel's modes become one state object: what an open note form does to the
+// foot, and when closing the panel asks first. Each line here is how the panel behaves today.
+describe("ContentDetailPanel modes, as they behave today", () => {
+  afterEach(cleanup);
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Stores every screenshot at once, so a note can hold one with nothing uploading.
+  function storingUploader(): ScreenshotUploader {
+    return {
+      upload: () => Promise.resolve({ imageId: "img-1", url: "/api/revision-note-images/img-1" }),
+      remove: () => Promise.resolve(),
+      list: () => Promise.resolve([]),
+    };
+  }
+
+  function pasteScreenshot(box: HTMLElement) {
+    fireEvent.paste(box, {
+      clipboardData: {
+        types: ["Files"],
+        files: [new File(["x"], "layar.png", { type: "image/png" })],
+        items: [],
+        getData: () => "",
+      },
+    });
+  }
+
+  function foot() {
+    return screen.getByRole("dialog").querySelector("[data-modal-footer]") as HTMLElement;
+  }
+
+  it("asks before closing when the note holds only a screenshot, no words", async () => {
+    const { onClose } = open(detail(), { uploader: storingUploader() });
+    fireEvent.click(await screen.findByRole("button", { name: "Minta Revisi" }));
+    const box = await screen.findByRole("textbox", { name: NOTE });
+    act(() => box.focus());
+    pasteScreenshot(box);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(await screen.findByRole("alertdialog", { name: "Buang catatan revisi?" })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("closes without asking once a 409 has closed the note form, though a screenshot was in it", async () => {
+    const revise = vi.fn().mockRejectedValue(new DecisionError(409, "Draft ini sudah tidak menunggu keputusan"));
+    const { load, onClose } = open(detail(), { ports: { revise }, uploader: storingUploader() });
+    load.mockResolvedValueOnce(detail({ status: "draft_approved", waitingOn: "creator" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Minta Revisi" }));
+    const box = await typeNote("Audio pelan.");
+    pasteScreenshot(box);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Kirim Revisi" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Kirim Revisi" }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: NOTE })).not.toBeInTheDocument());
+    // The re-read after the 409 has settled, so Escape meets the panel as it now stands.
+    expect(await screen.findByText("Draft Approved")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("takes Tutup out of the foot while the note form is open, and puts it back on Batal", async () => {
+    open(detail());
+    expect(await screen.findByRole("button", { name: "Tutup" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Minta Revisi" }));
+    expect(screen.queryByRole("button", { name: "Tutup" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Batal" }));
+    expect(screen.getByRole("button", { name: "Tutup" })).toBeInTheDocument();
+  });
+
+  it("leaves no empty slot in the foot, with or without a note form open", async () => {
+    open(detail());
+    await screen.findByRole("button", { name: "Minta Revisi" });
+    expect(foot().querySelectorAll(":scope > div")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Minta Revisi" }));
+    expect(foot().querySelectorAll(":scope > div")).toHaveLength(0);
+  });
+});
