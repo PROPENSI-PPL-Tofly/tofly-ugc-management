@@ -79,16 +79,6 @@ export interface ContentEventHistoryClient {
   };
 }
 
-const CONTENT_EVENT_TYPES: readonly ContentEventType[] = [
-  'Scheduled',
-  'Draft Submitted',
-  'Revision Requested',
-  'Draft Approved',
-  'Link Submitted',
-  'Link Replaced',
-  'Creator Comment',
-];
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -176,9 +166,10 @@ function assertContentEventInput(
     errors.occurred_at = 'Harus berupa timestamp yang valid';
   }
 
-  const validEventType = CONTENT_EVENT_TYPES.includes(
-    input.event_type as ContentEventType,
-  );
+  // A type is supported exactly when it has a rule; hasOwn, so 'toString' and the like are not.
+  const validEventType =
+    typeof input.event_type === 'string' &&
+    Object.hasOwn(EVENT_DATA_RULES, input.event_type);
   if (!validEventType) {
     errors.event_type = 'Jenis event tidak didukung';
   }
