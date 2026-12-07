@@ -6,10 +6,15 @@ Author: EvelynOct.
 
 ## 1. Summary
 
-Adding a content event type used to mean 4 separate edits to the service, one of them inside a
-function with cognitive complexity 34. It now takes 2 one-line additions and no edit to any existing
-function. If the second line is forgotten, the code does not compile; before, the event was stored
-with its data unchecked.
+In the service, adding a content event type used to take 4 separate edits (+10/−2), one of them
+inside a function with cognitive complexity 34. It now takes 2 (+3/−1): the new type's shape,
+added to the end of the `ContentEventInput` union, and its data rule. No existing function is
+edited. If the rule is forgotten, the code does not compile; before, the event was stored with its
+data unchecked.
+
+This refactoring covers only the service, the side that validates and stores events. The reading
+side does not change: a new type still needs an entry in `stored-history.ts` to appear in the
+Content Detail panel, and an edit to `content-detail.ts` if its step carries new details (section 8).
 
 ## 2. Why refactor at all
 
@@ -69,9 +74,18 @@ that **compiles**, passes every existing test, and stores the new event with its
 
 No ticket adding an event type is planned right now, so the change experiment below uses a
 realistic example: a `Content Cancelled` event that must carry a nonblank `reason`. The "why now"
-comes from the real history: the last new type (`Link Replaced`) needed 4 edits in this service, and
-event types keep arriving as the content flow grows (PBI-6, then PBI-38's link replacement). The
-cost of the old shape is paid every time.
+comes from the real history. The last new type, `Link Replaced` (`3beeafa2`, Bastian, PBI-38),
+changed 3 files, +75/−12:
+
+- **This service, in 4 places:** the `ContentEventType` union, the `ContentEventInput` union, the
+  `CONTENT_EVENT_TYPES` list, and a new `case` in the `switch`.
+- **`stored-history.ts`:** a new entry in its `STEP_FOR` table, so the event reads back as a link
+  step in the timeline.
+- **`content-detail.ts`:** the step's payload gained `platform` and `replaced`.
+
+Event types keep arriving as the content flow grows (PBI-6, then PBI-38's link replacement), and the
+4 edits in this service are paid every time. This refactoring removes 2 of them and makes the
+compiler catch a forgotten rule. The other two files are not changed (section 8).
 
 **Change experiment, before** (a throwaway worktree on `origin/staging`, the new type plus two tests,
 then `git diff --stat` without the spec):
@@ -129,8 +143,15 @@ rule is a compile error.
 5. **`ContentEventType` is derived** (`6bcf4618`) from `ContentEventInput['event_type']`, so the
    names are written once.
 
-Every step compiled and kept every test green. **0 assertions changed**:
-`git diff origin/staging..HEAD -- '*.spec.ts'` has 167 added lines and 0 removed or changed.
+Every step compiled and kept every test green. **0 existing assertions changed**: the branch adds
+167 lines of new tests, and `git diff origin/staging..HEAD -- '*.spec.ts'` removes or changes 0
+lines.
+
+One type parameter is loosened on purpose: `ContentEventBase<TType extends ContentEventType>` became
+`TType extends string`. `ContentEventType` is now derived from `ContentEventInput`, which is built
+from `ContentEventBase`, so keeping the old bound would make the type refer to itself. Nothing is
+lost: `ContentEventBase` is not exported and is used only inside `ContentEventInput`, where every
+`TType` is a literal type name. `tsc` and every test pass.
 
 Checks on the finished branch (7 Dec 2026, `backend/`; e2e against a disposable Postgres 17
 prepared as CI prepares it):
@@ -140,7 +161,7 @@ prepared as CI prepares it):
 | `npm run lint` | passes |
 | `npm run test:cov` | 288 files, 5033 tests passed; 100% statements, branches, functions and lines (the service was at 100% before as well) |
 | `npm run build` | passes |
-| `npm run test:e2e` | 734 passed, 19 skipped, including `creator-comment.e2e-spec.ts`, which stores real content events. `seed-profiles.e2e-spec.ts` could not run because it calls `psql`, which is not installed on my machine; CI runs it |
+| `npm run test:e2e` | 734 passed, 19 skipped, including `creator-comment.e2e-spec.ts`, which stores real content events. `seed-profiles.e2e-spec.ts` could not run because it calls `psql`, which is not installed on my machine, so CI is the first place it runs on this branch. It runs the deploy seeding with psql and bash. The demo set it loads inserts content events directly with SQL, so it never calls this service's validation |
 | The service's own spec | 41 tests before, 56 after (15 added, none changed) |
 
 ## 7. Proof
@@ -196,8 +217,10 @@ flowchart LR
 - **No new files**, but there are a few new names (`EventDataRule`, `nonblank`, `anyData`,
   `draftSubmitted`).
 - **It does not reach the reading side.** `stored-history.ts` and `content-detail.ts` (Bastian's)
-  still decide by event type how each event reads in the timeline. `Link Replaced` touched them
-  too. Changing them is not this PR: they are his files, and other branches work near them.
+  are unchanged. `stored-history.ts` is already a table (`STEP_FOR`), but its keys are plain
+  strings, so a type with no entry is skipped in the panel without any error. `content-detail.ts`
+  changes only when a step carries new details. A new event type therefore still needs up to 2
+  edits outside the service. Changing that is not this PR, because they are his files.
 - **`Scheduled` and `Draft Approved` still take any data object.** That was true before; the
   refactoring keeps it, and a test now says so. Whether they should refuse extra fields is a
   question for a behaviour change, not this PR.
@@ -214,8 +237,7 @@ it does nor what a user sees. It lowers the cost of the next change.
 **Why this code?**
 It had the highest cognitive complexity of any function I wrote (34; the next was 15). It is my
 code (201 of its 219 lines). The only other open branch that touches it is my own
-`improvement/static-analysis`, which drops `export` from three of its types. Whichever PR merges
-second resolves that small conflict.
+`improvement/static-analysis`, which drops `export` from three of its types (section 10).
 
 **Why Strategy and not just smaller functions?**
 Smaller functions fix the complexity but not the 4 places or the silent forgetting. With one rule
@@ -238,3 +260,23 @@ the last one cost 4 edits.
 **What would you do next?**
 Bring the reading side (`stored-history.ts`) to the same pattern with its owner, so a new event
 type is added in one place for both writing and reading.
+
+## 10. Merging with `improvement/static-analysis`
+
+`improvement/static-analysis` drops `export` from `ContentEventType`, `ContentEventActorRole` and
+`ContentEventOrder` in this file. If it merges into `staging` first, **this branch rebases onto
+`staging` and resolves the conflict**.
+
+A trial rebase onto that branch showed what this takes. Steps 1, 2 and 4 of section 6 apply cleanly,
+and the last step, deriving `ContentEventType`, conflicts in 2 hunks. That is the line this
+refactoring rewrote. The resolution keeps both changes:
+
+- delete the old `ContentEventType` union, as this branch does;
+- keep `ContentEventActorRole` and `ContentEventOrder` without `export`, as that branch does;
+- write the derived type without `export`: `type ContentEventType = ContentEventInput['event_type'];`.
+  Nothing outside the file uses it, which is why knip flagged it;
+- run Prettier on the file: without `export`, `ContentEventOrder` fits on one line.
+
+With that resolution, `tsc` passed and the `src/contents` and `src/creators` tests passed (1508).
+The trial worktree was then deleted. If this branch merges first, the static-analysis branch does
+the same resolution the other way round.
