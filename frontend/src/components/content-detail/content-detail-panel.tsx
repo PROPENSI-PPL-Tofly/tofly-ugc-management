@@ -557,8 +557,7 @@ export function ContentDetailPanel({
   // The one mode the panel is in (panel-mode.ts): a note form, a hand-in, the edit form, the delete
   // question, or none of them.
   const [mode, setMode] = useState<PanelMode>(VIEWING);
-  const form = mode.kind === "noteForm" ? mode.form : null;
-  const formOpen = form !== null;
+  const { form } = mode;
   const [note, setNote] = useState("");
   // PBI-34, 34.2: the revision note's formatting as 34.1 takes it, and whether a screenshot is
   // still uploading, which holds Kirim Revisi back (AC 5).
@@ -580,13 +579,10 @@ export function ContentDetailPanel({
   const busy = pending !== null;
   const [attempt, setAttempt] = useState(0);
   // A creator's hand-in open in the panel, and whether it holds typing that closing would lose.
-  const handingIn = mode.kind === "handingIn" ? mode.handIn : null;
+  const handingIn = mode.handIn;
   const [handInDirty, setHandInDirty] = useState(false);
   // The panel's foot, where an open hand-in puts its own Batal and send button.
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
-  // PBI-25: the inline edit form, and the delete question.
-  const editing = mode.kind === "editing";
-  const askingDelete = mode.kind === "askingDelete";
   const { show: confirm, toast } = useToast();
 
   // Read through a ref, so a parent that passes a fresh loader function on every render does
@@ -693,8 +689,7 @@ export function ContentDetailPanel({
       // A 409 means someone else already moved the content on: the step on screen is stale,
       // so the note form closes and the content is read again to show where it stands now.
       if (caught instanceof DecisionError && caught.status === 409) {
-        // Only the note form and the edit form close; a hand-in or the delete question stays.
-        setMode((current) => (current.kind === "noteForm" || current.kind === "editing" ? VIEWING : current));
+        setMode((current) => current.afterConflict());
         setNote("");
         setNoteHtml(undefined);
         setUploading(false);
@@ -772,12 +767,10 @@ export function ContentDetailPanel({
   // Every way out of the panel (✕, Escape, a press outside) asks first while a note is unsent,
   // so a stray Escape cannot throw away what the admin wrote.
   const { requestClose, confirmDialog } = useDiscardGuard({
-    isDirty: (formOpen && (note.trim() !== "" || attached)) || (handingIn !== null && handInDirty),
+    isDirty: mode.holdsUnsentWork({ note, attached, handInDirty }),
     onDiscard: onClose,
-    title: handingIn ? "Batalkan pengiriman?" : "Buang catatan revisi?",
-    message: handingIn
-      ? "Data yang sudah diisi akan hilang."
-      : "Catatan dan gambar yang belum terkirim akan hilang.",
+    title: mode.discard.title,
+    message: mode.discard.message,
   });
 
   /**
@@ -811,7 +804,7 @@ export function ContentDetailPanel({
         eyebrow={(loaded && loaded.creatorName) || undefined}
         meta={loaded ? <HeaderMeta detail={loaded} now={now} /> : undefined}
         tools={
-          editWindow && !editing && !formOpen ? (
+          editWindow && mode.offersManage ? (
             <ManageButtons
               onEdit={() => {
                 setError(null);
@@ -826,7 +819,7 @@ export function ContentDetailPanel({
         }
         footer={
           <>
-            {formOpen || handingIn ? null : actions}
+            {mode.showsStepButtons ? actions : null}
 
             {/* An open form's own buttons take the foot, so it is never an empty bar and the send
                 button stays in view however long the note grows. */}
@@ -850,9 +843,9 @@ export function ContentDetailPanel({
               </>
             ) : null}
 
-            {handingIn ? <div ref={setFooterSlot} className="flex flex-wrap justify-end gap-2" /> : null}
+            {mode.lendsFoot ? <div ref={setFooterSlot} className="flex flex-wrap justify-end gap-2" /> : null}
 
-            {formOpen || handingIn ? null : commands.map((command) => (
+            {mode.showsStepButtons ? commands.map((command) => (
               <Button
                 key={command.kind}
                 variant={command.variant}
@@ -875,9 +868,9 @@ export function ContentDetailPanel({
               >
                 {command.label}
               </Button>
-            ))}
+            )) : null}
 
-            {showClose && !formOpen && !handingIn ? (
+            {showClose && mode.showsStepButtons ? (
               <Button variant="ghost" onClick={onClose}>
                 Tutup
               </Button>
@@ -887,7 +880,7 @@ export function ContentDetailPanel({
       >
         {loaded ? (
           <div className="flex flex-col gap-5">
-            {editWindow && editing ? (
+            {editWindow && mode.showsEditForm ? (
               <EditForm
                 detail={loaded}
                 bounds={editWindow}
@@ -1061,7 +1054,7 @@ export function ContentDetailPanel({
 
       {confirmDialog}
 
-      {loaded && askingDelete ? (
+      {loaded && mode.asksDelete ? (
         <ConfirmDialog
           title="Hapus Konten Ini?"
           message={deleteMessage(loaded.type)}
