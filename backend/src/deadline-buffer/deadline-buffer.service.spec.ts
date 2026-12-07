@@ -74,6 +74,18 @@ describe('DeadlineBufferService (SCRUM-298)', () => {
   });
 
   describe('replace', () => {
+    // An empty statement would "lock" nothing and let two saves read the same old value.
+    it('takes the transaction-scoped advisory lock on the buffer', async () => {
+      await service.replace(5, SUPER_ADMIN);
+
+      const [[sql]] = tx.$executeRaw.mock.calls as unknown as [
+        [TemplateStringsArray],
+      ];
+      expect(sql.join('')).toBe(
+        "select pg_advisory_xact_lock(hashtext('deadline_buffer'))",
+      );
+    });
+
     // OWASP A08:2025, A09:2025: one save at a time, so each entry's old value is what the save
     // before it wrote, and the entry lands in the same transaction as the change.
     it('locks, reads, writes and records the change in one transaction', async () => {
