@@ -1,6 +1,7 @@
 import { captureMessage, startSpan } from '@sentry/nestjs';
 import {
   monitored,
+  reportConfigurationChange,
   reportDeliveryFailure,
   reportSecurityEvent,
 } from './security-events.js';
@@ -29,6 +30,35 @@ describe('security events in Sentry', () => {
         },
         user: { id: 'user-1' },
       },
+    );
+  });
+
+  // A setting that moves every creator's deadlines is worth telling the team about at once. The
+  // alert rule matches the config_change tag; the values stay in Log Aktivitas (OWASP A09:2025).
+  it('reports a configuration change as a tagged info event that names only the user id', () => {
+    reportConfigurationChange('deadline_buffer.changed', { userId: 'user-1' });
+
+    expect(captureMessage).toHaveBeenCalledExactlyOnceWith(
+      'deadline_buffer.changed',
+      {
+        level: 'info',
+        tags: {
+          config_change: 'deadline_buffer.changed',
+          component: 'deadline_buffer',
+        },
+        user: { id: 'user-1' },
+      },
+    );
+  });
+
+  it('reports a change made with no signed-in user without a user', () => {
+    reportConfigurationChange('deadline_buffer.changed', {
+      userId: undefined,
+    });
+
+    expect(captureMessage).toHaveBeenCalledExactlyOnceWith(
+      'deadline_buffer.changed',
+      expect.not.objectContaining({ user: expect.anything() }),
     );
   });
 
