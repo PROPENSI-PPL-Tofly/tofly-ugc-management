@@ -511,7 +511,7 @@ describe("InvoiceTable", () => {
         .spyOn(window, "getSelection")
         .mockReturnValue({ toString: () => "Rangga" } as unknown as Selection);
 
-      fireEvent.click(within(rowOf("Rangga Pratama")).getAllByRole("cell")[6]);
+      fireEvent.click(within(rowOf("Rangga Pratama · Periode 1")).getAllByRole("cell")[6]);
 
       expect(onOpen).not.toHaveBeenCalled();
       selection.mockRestore();
