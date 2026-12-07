@@ -21,6 +21,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { Button } from "@/components/ui/button";
 import { CharLimit } from "@/components/ui/char-limit";
 import { NOTE_IMAGE_REMOVE, NoteImage } from "./note-image-node";
+import { NOTE_FRAME, NOTE_PENDING } from "./rich-note-frame";
 
 /** What the form reads from the editor on every change. */
 export interface RichNote {
@@ -116,8 +117,6 @@ const TOOLS: readonly Tool[] = [
     run: (e) => e.chain().focus().toggleOrderedList().run(),
   },
 ];
-
-const FRAME = "rounded-(--radius-control) border border-rule bg-surface";
 
 // Tiptap's own base rules for the text (from its style.ts), as classes: spaces and line breaks
 // kept as typed, long words wrapped, no ligatures that would join letters the caret moves between.
@@ -271,7 +270,7 @@ export function RichNoteEditor({
   }, [editor, attributesKey]);
 
   // Tiptap builds the editor after the first render; until then the box keeps its place.
-  if (!editor) return <div className={`${FRAME} min-h-[190px]`} aria-hidden="true" />;
+  if (!editor) return <div className={NOTE_PENDING} aria-hidden="true" />;
   return (
     <ReadyEditor
       editor={editor}
@@ -352,7 +351,7 @@ function ReadyEditor({
     <div className="flex flex-col gap-1">
       <div
         ref={frame}
-        className={`${FRAME} outline-offset-2 data-[dragging=true]:outline-2 data-[dragging=true]:outline-dashed data-[dragging=true]:outline-ink`}
+        className={`${NOTE_FRAME} outline-offset-2 data-[dragging=true]:outline-2 data-[dragging=true]:outline-dashed data-[dragging=true]:outline-ink`}
         data-dragging={dragging}
         onDragEnter={(event) => {
           if (offersFile(event)) setDragging(true);

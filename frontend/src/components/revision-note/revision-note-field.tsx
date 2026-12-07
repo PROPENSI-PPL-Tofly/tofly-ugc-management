@@ -4,8 +4,10 @@
 // screenshots under it, a screenshot pasted or dropped into the text joining the list. The form
 // reads one value: the note, whether any image is still uploading (AC 5) and which to send.
 
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { RichNoteEditor, type RichNote, type RichNoteEditorHandle } from "./rich-note-editor";
+import type { RichNote, RichNoteEditorHandle } from "./rich-note-editor";
+import { NOTE_PENDING } from "./rich-note-frame";
 import { ScreenshotButton, ScreenshotHelp, ScreenshotTiles } from "./screenshot-list";
 import type { ScreenshotUploader } from "@/lib/revision-note-uploads";
 import { useScreenshots } from "./use-screenshots";
@@ -30,6 +32,14 @@ export interface RevisionNoteFieldProps {
   // The hint on the empty note; the revision note's own, which names screenshots, by default.
   placeholder?: string;
 }
+
+// Tiptap and ProseMirror are the largest part of every page that can open a note form; loaded
+// when a form opens instead of with the page. The editor drew this same box until Tiptap was
+// ready, and still does, so the form looks and sits the same while it loads.
+const RichNoteEditor = dynamic(() => import("./rich-note-editor").then((module) => module.RichNoteEditor), {
+  ssr: false,
+  loading: () => <div className={NOTE_PENDING} aria-hidden="true" />,
+});
 
 // An image the note places, by its id: `data-image-id="…"`.
 const IMAGE_ID = /data-image-id="([^"]+)"/g;

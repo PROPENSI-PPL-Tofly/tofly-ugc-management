@@ -41,6 +41,13 @@ vi.mock("@/components/revision-note/rich-note-editor", async () => {
   return { RichNoteEditor };
 });
 
+// The note field loads the editor when it opens (next/dynamic). Here the stand-in above is handed
+// over at once, so the form is tested as it was; the wait itself is revision-note-field's to test.
+vi.mock("next/dynamic", async () => {
+  const { RichNoteEditor } = await import("@/components/revision-note/rich-note-editor");
+  return { default: () => RichNoteEditor };
+});
+
 const SUBMISSION = "22222222-2222-2222-2222-222222222222";
 const SAVED: FollowUp = {
   id: "f1",
