@@ -26,6 +26,7 @@ import {
 import { REQUIRED_MARK } from "@/components/ui/form-classes";
 import { FollowUpForm } from "./follow-up-form";
 import { DraftHandIn, VideoLinksHandIn } from "./hand-in";
+import { isLinkEdit, type FormKind, type HandInKind } from "./panel-mode";
 import type { DraftSubmitter } from "@/lib/draft-submission";
 import type { VideoLinksSaver } from "@/lib/video-links-api";
 import type { MyTaskAction } from "@/lib/my-tasks";
@@ -132,10 +133,6 @@ const STEP_TONES: Record<"admin" | "creator" | "done", { card: string; label: st
   done: { card: "border-green bg-green-wash", label: "text-green-ink" },
 };
 
-// The two decisions that start with a form rather than a request: what the form asks for, and
-// which footer command opened it (so focus can go back to it on Batal).
-type FormKind = "revise" | "reject";
-
 interface FormSpec {
   label: string;
   placeholder: string;
@@ -179,17 +176,6 @@ const OPENS_FORM: ReadonlySet<PanelActionKind> = new Set<PanelActionKind>([
   // PBI-14 (14.3): it opens the host's confirmation; the host sends it and reads the list again.
   "cancel_proposal",
 ]);
-
-/**
- * Which hand-in a creator has open in the panel: the draft's two forms, the first video links, or
- * one platform's link changed (or added) from its card once the content is sent.
- */
-type LinkEdit = `link:${VideoPlatform}`;
-type HandInKind = MyTaskAction | LinkEdit;
-
-function isLinkEdit(kind: HandInKind): kind is LinkEdit {
-  return kind.startsWith("link:");
-}
 
 /** How each hand-in is confirmed in the panel, which stays open on the content it changed. */
 const HAND_IN_CONFIRMATIONS: Record<MyTaskAction | "link", string> = {
