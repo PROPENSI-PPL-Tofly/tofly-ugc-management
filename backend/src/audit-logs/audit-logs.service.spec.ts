@@ -107,6 +107,31 @@ describe('AuditLogsService (SCRUM-296)', () => {
       );
     });
 
+    // OWASP A01:2025: the actor's user id and anything added to audit_logs later stay unread.
+    it('reads only the columns an entry shows', async () => {
+      await service.list({ page: 1, filter: everything });
+
+      expect(prisma.audit_logs.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: {
+            id: true,
+            occurred_at: true,
+            actor_name: true,
+            actor_role: true,
+            category: true,
+            action: true,
+            target_type: true,
+            target_id: true,
+            target_label: true,
+            creator_id: true,
+            old_values: true,
+            new_values: true,
+            note: true,
+          },
+        }),
+      );
+    });
+
     // PBI-23 AC 17, OWASP A06:2025: 20 rows a page, newest first, ties kept in a stable order.
     it('reads 20 entries a page, newest first', async () => {
       prisma.audit_logs.count.mockResolvedValue(45);
@@ -334,6 +359,34 @@ describe('AuditLogsService (SCRUM-296)', () => {
         by: ['creator_id'],
         where: { creator_id: { not: null } },
       });
+    });
+
+    it('looks up the creators the log names and offers them by name, whatever order they arrive in', async () => {
+      logHas([], [CREATOR, NADIA]);
+      prisma.creators.findMany.mockResolvedValue([
+        {
+          id: CREATOR,
+          first_name: 'Rafi',
+          middle_name: null,
+          last_name: 'Kurniawan',
+        },
+        {
+          id: NADIA,
+          first_name: 'Nadia',
+          middle_name: null,
+          last_name: 'Putri',
+        },
+      ]);
+
+      const { creators } = await service.filterOptions();
+
+      expect(prisma.creators.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: { in: [CREATOR, NADIA] } } }),
+      );
+      expect(creators).toEqual([
+        { value: NADIA, label: 'Nadia Putri' },
+        { value: CREATOR, label: 'Rafi Kurniawan' },
+      ]);
     });
 
     it('offers only Sistem and no creator while the log is empty', async () => {
