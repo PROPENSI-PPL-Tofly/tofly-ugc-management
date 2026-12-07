@@ -21,6 +21,21 @@ export function reportSecurityEvent(
   });
 }
 
+/** Settings whose change the team hears about. Alert rules match the config_change tag. */
+export type ConfigurationChange = 'deadline_buffer.changed';
+
+/** A committed settings change: who changed it, by internal id. The values stay in audit_logs. */
+export function reportConfigurationChange(
+  change: ConfigurationChange,
+  subject: { userId: string | undefined },
+): void {
+  Sentry.captureMessage(change, {
+    level: 'info',
+    tags: { config_change: change, component: change.split('.')[0] },
+    ...(subject.userId === undefined ? {} : { user: { id: subject.userId } }),
+  });
+}
+
 /** An email that never left. Only the error's class: an SMTP reply can quote the recipient. */
 export function reportDeliveryFailure(component: string, error: unknown): void {
   Sentry.captureMessage(`${component}.email_not_sent`, {

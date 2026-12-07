@@ -1,4 +1,4 @@
-import { getActiveSpan, startSpan } from '@sentry/nestjs';
+import { captureMessage, getActiveSpan, startSpan } from '@sentry/nestjs';
 import { reportDeadlineVerdict } from './deadline-buffer-telemetry.js';
 import { DeadlineBufferService } from './deadline-buffer.service.js';
 
@@ -6,6 +6,7 @@ import { DeadlineBufferService } from './deadline-buffer.service.js';
 // mocked and stdout is captured, so nothing leaves the machine.
 const span = { setAttributes: vi.fn() };
 vi.mock('@sentry/nestjs', () => ({
+  captureMessage: vi.fn(),
   getActiveSpan: vi.fn(() => span),
   startSpan: vi.fn((_options: unknown, work: () => unknown) => work()),
 }));
@@ -270,6 +271,22 @@ describe('Deadline Buffer telemetry', () => {
         'TypeError',
         'Error',
       ]);
+
+      // The Sentry change event names the Super Admin by internal id and nothing else.
+      const reported = JSON.stringify(vi.mocked(captureMessage).mock.calls);
+      expect(reported).toContain(SUPER_ADMIN);
+      for (const secret of [
+        'gunta@tofly.id',
+        's3ss10n',
+        '2026-12-31',
+        'bbbbbbbb',
+        ':11',
+        ':12',
+        ':13',
+        'bufferDays',
+      ]) {
+        expect(reported).not.toContain(secret);
+      }
     });
   });
 

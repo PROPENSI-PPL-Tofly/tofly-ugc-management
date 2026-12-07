@@ -6,6 +6,7 @@ import {
   type AuditWriter,
 } from '../audit/audit-logger.js';
 import { traced } from '../monitoring/operation-telemetry.js';
+import { reportConfigurationChange } from '../monitoring/security-events.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   bufferSpan,
@@ -97,12 +98,16 @@ export class DeadlineBufferService implements DeadlineBufferReader {
     actorId: string | undefined,
   ): Promise<DeadlineBufferView> {
     // The outcome is labelled once $transaction resolves, so "changed" only follows a commit.
-    const { view } = await traced(
+    const { view, changed } = await traced(
       'deadline-buffer.replace',
       bufferSpan('update'),
       () => this.save(bufferDays, actorId),
       updateTelemetry,
     );
+    // Every creator's future deadlines move with it, so the team hears of each committed change.
+    if (changed) {
+      reportConfigurationChange('deadline_buffer.changed', { userId: actorId });
+    }
     return view;
   }
 
