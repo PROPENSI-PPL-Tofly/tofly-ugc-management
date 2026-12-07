@@ -5,10 +5,10 @@
 
 import {
   logEvent,
-  markSpan,
   type Settle,
   type SpanAttributes,
 } from '../monitoring/operation-telemetry.js';
+import { markSpan } from '../monitoring/security-events.js';
 import type { DeadlineVerdict } from './deadline-window.js';
 
 const COMPONENT = 'deadline_buffer';

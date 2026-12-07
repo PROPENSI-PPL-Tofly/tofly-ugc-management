@@ -38,3 +38,12 @@ export function monitored<T>(
 ): Promise<T> {
   return Sentry.startSpan({ name, op: 'function', attributes }, work);
 }
+
+/** Adds attributes to the span the call runs in, if there is one. Labelling never fails a call. */
+export function markSpan(attributes: Record<string, string>): void {
+  try {
+    Sentry.getActiveSpan()?.setAttributes(attributes);
+  } catch {
+    // Telemetry never decides an operation's fate.
+  }
+}

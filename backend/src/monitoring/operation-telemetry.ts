@@ -1,5 +1,4 @@
-import * as Sentry from '@sentry/nestjs';
-import { monitored } from './security-events.js';
+import { markSpan, monitored } from './security-events.js';
 
 /**
  * Operational telemetry for one component's own functions: a Sentry span per call, labelled with
@@ -61,11 +60,6 @@ const CLASS_NAME = /^[A-Za-z_$][\w$]{0,63}$/;
 export function errorType(error: unknown): string {
   const name = error instanceof Error ? error.name : '';
   return CLASS_NAME.test(name) ? name : 'unknown';
-}
-
-/** Adds attributes to the span the call runs in, if there is one. */
-export function markSpan(attributes: SpanAttributes): void {
-  safely(() => Sentry.getActiveSpan()?.setAttributes(attributes));
 }
 
 function elapsedSince(started: number): number {

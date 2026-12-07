@@ -2,10 +2,10 @@ import { getActiveSpan, startSpan } from '@sentry/nestjs';
 import {
   errorType,
   logEvent,
-  markSpan,
   traced,
   type OperationEvent,
 } from './operation-telemetry.js';
+import { markSpan } from './security-events.js';
 
 // Mock the SDK: the test checks what we hand Sentry, not that a span leaves the machine.
 const span = { setAttributes: vi.fn() };
