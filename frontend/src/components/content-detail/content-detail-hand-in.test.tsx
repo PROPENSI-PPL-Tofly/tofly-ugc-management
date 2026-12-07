@@ -442,4 +442,18 @@ describe("a creator's hand-in mode, as it behaves today", () => {
 
     expect(screen.queryByRole("button", { name: "Aksi Touchpoint" })).toBeNull();
   });
+
+  it("asks in the hand-in's own words before closing throws its typing away", async () => {
+    const { onClose } = open(detail());
+    fireEvent.click(await screen.findByRole("button", { name: "Submit Draft" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Link File Draft" }), {
+      target: { value: "https://drive.google.com/file/d/abc/view" },
+    });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    const ask = screen.getByRole("alertdialog", { name: "Batalkan pengiriman?" });
+    expect(ask).toHaveTextContent("Data yang sudah diisi akan hilang.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
