@@ -19,3 +19,5 @@ Thumbs.db
 .claude
 # CPU profile artifacts (scripts/bench/profile-workload.mjs)
 .profiles/
+# Static analysis reports (docs/static-analysis.md): raw tool output, kept out of git
+reports/
