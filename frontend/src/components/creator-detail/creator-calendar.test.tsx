@@ -1,4 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { PHONE_TARGET } from "@/components/ui/touch-target";
+import { expectPhoneTarget } from "@/test/touch-target";
 import { DEFAULT_CREATOR_DETAIL_PARAMS, type CreatorContentRow, type CreatorDetailParams, type CreatorPeriod } from "@/lib/creator-detail";
 import { CreatorCalendar } from "./creator-calendar";
 
@@ -165,3 +167,41 @@ describe("CreatorCalendar under the list's filters", () => {
   });
 });
 
+// The same 44px phone presses as Task Saya's calendar (A3, H4: 7b24274e and c06d0a32). This
+// calendar was copied from that one before those fixes landed, and never received them.
+describe("CreatorCalendar on a phone", () => {
+  it("gives the month arrows a 44px press", () => {
+    renderCalendar();
+    for (const name of ["Bulan Sebelumnya", "Bulan Berikutnya"]) {
+      const arrow = screen.getByRole("button", { name });
+      expect(arrow).toHaveClass(PHONE_TARGET, "max-sm:min-w-11");
+      expectPhoneTarget(arrow);
+    }
+  });
+
+  it("makes each content chip a 44px press across its day that still opens the content", () => {
+    const { onOpen } = renderCalendar("2026-10-21", [entry(), entry({ contentId: "c-9", name: "Kedua" })]);
+    const chips = within(cell("2026-10-01")).getAllByRole("button");
+    expect(chips).toHaveLength(2);
+    for (const chip of chips) {
+      expectPhoneTarget(chip);
+      // Across the day: width from the margins, so the cell's padding is covered.
+      expect(chip).toHaveClass("max-sm:-mx-1.5", "max-sm:w-auto", "max-sm:bg-transparent");
+      // The mark stays an 8px dot, without the chip's wash behind it.
+      expect(chip.querySelector('[aria-hidden="true"]')).toHaveClass("size-2", "sm:hidden");
+    }
+    fireEvent.click(chips[1]);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("c-9");
+  });
+
+  it("keeps a chip's look from sm up, where it shows the content's name", () => {
+    renderCalendar("2026-10-21", [entry()]);
+    const [chip] = within(cell("2026-10-01")).getAllByRole("button");
+    expect(chip).toHaveClass("w-full", "px-1.5", "py-0.5");
+    for (const name of chip.className.split(" ")) {
+      if (["min-h", "-mx-", "w-auto", "bg-transparent"].some((part) => name.includes(part))) {
+        expect(name.startsWith("max-sm:")).toBe(true);
+      }
+    }
+  });
+});
