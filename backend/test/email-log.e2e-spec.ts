@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { type Prisma, PrismaClient } from '@prisma/client';
+import { PrismaEmailLogStore } from '../src/email/email-log-store.js';
 
 // The email_log table itself (PBI-11, SCRUM-307): one row per email an event sends to a recipient,
 // so a retried event never sends twice (AC 8) and a failed send keeps what the 08:00 run needs to
@@ -84,5 +85,68 @@ describe('email_log (e2e)', () => {
     expect(String(await insert(`a${attempts}@example.com`, { attempts }))).toMatch(
       /violates check constraint/,
     );
+  });
+
+  // Profiling: every email ever sent stays in this table, yet the 08:00 run reads only the unsent
+  // ones (failedToRetry, closeStuckSending). Without this index both read every row; on 200,000
+  // rows EXPLAIN ANALYZE showed a sequential scan of 11.8 ms and 19.8 ms.
+  it('indexes the rows by status and last change, for the 08:00 run', async () => {
+    const indexes = await prisma.$queryRaw<{ indexdef: string }[]>`
+      select indexdef from pg_indexes
+      where tablename = 'email_log' and indexname = 'email_log_status_updated_idx'`;
+    expect(indexes.map((index) => index.indexdef)).toEqual([
+      expect.stringContaining('(status, updated_at)'),
+    ]);
+  });
+
+  // Prisma logs a date parameter as text ("2026-12-07 08:00:00.000 UTC"); bound back as text it
+  // cannot be compared with updated_at, so it goes back as a Date.
+  const LOGGED_DATE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)? UTC$/;
+  function asBound(value: unknown): unknown {
+    return typeof value === 'string' && LOGGED_DATE.test(value)
+      ? new Date(value.replace(' ', 'T').replace(' UTC', 'Z'))
+      : value;
+  }
+
+  // The plan of the email_log statement that `run` sends through the store. Full scans are off:
+  // on this small test table one is always cheapest, so the plan answers whether the statement
+  // can use an index at all.
+  async function planOf(run: (store: PrismaEmailLogStore) => Promise<unknown>): Promise<string> {
+    const logged = new PrismaClient({ log: [{ emit: 'event', level: 'query' }] });
+    const sent: Prisma.QueryEvent[] = [];
+    logged.$on('query', (event) => sent.push(event));
+    try {
+      await run(new PrismaEmailLogStore(logged));
+    } finally {
+      await logged.$disconnect();
+    }
+
+    const [statement] = sent.filter((event) => /^(SELECT|UPDATE) .*"email_log"/s.test(event.query));
+    const params = (JSON.parse(statement.params) as unknown[]).map(asBound);
+    return prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
+      const rows = await tx.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(
+        `EXPLAIN ${statement.query}`,
+        ...params,
+      );
+      return rows.map((row) => row['QUERY PLAN']).join('\n');
+    });
+  }
+
+  // Guards the index against later changes: the statements the 08:00 run really sends, taken from
+  // the store, must still reach their rows through it by status, its first column. Without a match
+  // on status the index is walked end to end, no cheaper than reading the table. A filter changed
+  // that way fails here, not on a large table in production. At 1970 both read and change no row.
+  it.each([
+    ['failedToRetry', (store: PrismaEmailLogStore) => store.failedToRetry(new Date(0))],
+    ['closeStuckSending', (store: PrismaEmailLogStore) => store.closeStuckSending(new Date(0))],
+  ])('lets %s read only its statuses through that index', async (_, run) => {
+    const plan = await planOf(run);
+    const conditions = plan.split('\n').filter((line) => line.includes('Index Cond:'));
+
+    expect(plan).toContain('email_log_status_updated_idx');
+    expect(plan).not.toContain('Seq Scan');
+    expect(conditions.length).toBeGreaterThan(0);
+    for (const condition of conditions) expect(condition).toMatch(/Index Cond: \(\(?status = /);
   });
 });
