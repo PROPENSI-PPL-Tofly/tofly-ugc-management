@@ -1,3 +1,4 @@
+import { UnprocessableEntityException } from '@nestjs/common';
 import {
   ContentEventHistoryService,
   type ContentEventHistoryClient,
@@ -371,4 +372,170 @@ describe('ContentEventHistoryService.record', () => {
       persistenceError,
     );
   });
+});
+
+// What a refused event answers today, word for word: the message, which fields are named and what
+// each one says. Pinned before the event data rules move out of the switch, so the move cannot
+// change a refusal unnoticed.
+describe('ContentEventHistoryService.record refusals', () => {
+  const MESSAGE = 'Data event konten tidak valid';
+
+  async function refusal(input: unknown): Promise<unknown> {
+    const { create, service } = stubClient([]);
+    const error: unknown = await service.record(unvalidatedInput(input)).then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+
+    expect(create).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(UnprocessableEntityException);
+    return (error as UnprocessableEntityException).getResponse();
+  }
+
+  it.each([null, 'Scheduled', [VALID_WRITES[0]]])(
+    'names only the event when it is not an object: %j',
+    async (input) => {
+      expect(await refusal(input)).toEqual({
+        message: MESSAGE,
+        errors: { event: 'Harus berupa objek' },
+      });
+    },
+  );
+
+  it('names every common field that is wrong, all at once', async () => {
+    expect(
+      await refusal({
+        content_id: ' ',
+        event_type: 'Deleted',
+        actor_name: 5,
+        actor_role: 'guest',
+        occurred_at: '2026-10-01',
+        event_data: [],
+      }),
+    ).toEqual({
+      message: MESSAGE,
+      errors: {
+        content_id: 'Wajib diisi',
+        actor_name: 'Wajib diisi',
+        actor_role: 'Harus berupa admin atau creator',
+        occurred_at: 'Harus berupa timestamp yang valid',
+        event_type: 'Jenis event tidak didukung',
+        event_data: 'Harus berupa objek',
+      },
+    });
+  });
+
+  it('does not judge the data of an unsupported event type', async () => {
+    expect(
+      await refusal({
+        ...VALID_WRITES[0],
+        event_type: 'Deleted',
+        event_data: { link: '' },
+      }),
+    ).toEqual({
+      message: MESSAGE,
+      errors: { event_type: 'Jenis event tidak didukung' },
+    });
+  });
+
+  it.each(['toString', 'constructor', 7])(
+    'refuses %j as an event type, though every object has a property by that name',
+    async (event_type) => {
+      expect(await refusal({ ...VALID_WRITES[0], event_type })).toEqual({
+        message: MESSAGE,
+        errors: { event_type: 'Jenis event tidak didukung' },
+      });
+    },
+  );
+
+  it('names only event_data when a supported type carries no object', async () => {
+    expect(
+      await refusal({ ...VALID_WRITES[1], event_data: 'draft-2' }),
+    ).toEqual({
+      message: MESSAGE,
+      errors: { event_data: 'Harus berupa objek' },
+    });
+  });
+
+  it.each([
+    {
+      event_type: 'Draft Submitted',
+      event_data: { version: 0, link: 7 },
+      errors: {
+        version: 'Harus berupa bilangan bulat positif',
+        link: 'Wajib diisi',
+      },
+    },
+    {
+      event_type: 'Draft Submitted',
+      event_data: { version: 1.5, link: 'https://drive.example.com/d' },
+      errors: { version: 'Harus berupa bilangan bulat positif' },
+    },
+    {
+      event_type: 'Draft Submitted',
+      event_data: { version: '2', link: 'https://drive.example.com/d' },
+      errors: { version: 'Harus berupa bilangan bulat positif' },
+    },
+    {
+      event_type: 'Revision Requested',
+      event_data: {},
+      errors: { revision_note: 'Wajib diisi' },
+    },
+    {
+      event_type: 'Link Submitted',
+      event_data: { link: 42 },
+      errors: { link: 'Wajib diisi' },
+    },
+    {
+      event_type: 'Link Replaced',
+      event_data: {},
+      errors: {
+        link: 'Wajib diisi',
+        platform: 'Wajib diisi',
+        previous_link: 'Wajib diisi',
+      },
+    },
+    {
+      event_type: 'Creator Comment',
+      event_data: { comment: null },
+      errors: { comment: 'Wajib diisi' },
+    },
+  ])(
+    'names the $event_type data fields that are wrong',
+    async ({ event_type, event_data, errors }) => {
+      expect(
+        await refusal({ ...VALID_WRITES[0], event_type, event_data }),
+      ).toEqual({ message: MESSAGE, errors });
+    },
+  );
+
+  it('names a common field and a data field in the same answer', async () => {
+    expect(
+      await refusal({
+        ...VALID_WRITES[2],
+        actor_name: '',
+        event_data: { revision_note: '' },
+      }),
+    ).toEqual({
+      message: MESSAGE,
+      errors: { actor_name: 'Wajib diisi', revision_note: 'Wajib diisi' },
+    });
+  });
+
+  // Today these two take any object as their data; the refactor keeps that.
+  it.each(['Scheduled', 'Draft Approved'])(
+    'records %s whatever its data object holds',
+    async (event_type) => {
+      const { create, service } = stubClient([]);
+      const input = unvalidatedInput({
+        ...VALID_WRITES[0],
+        event_type,
+        event_data: { note: 'apa saja' },
+      });
+
+      await service.record(input);
+
+      expect(create).toHaveBeenCalledWith({ data: input });
+    },
+  );
 });
