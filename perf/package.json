@@ -1,0 +1,18 @@
+{
+  "name": "tofly-perf",
+  "private": true,
+  "type": "module",
+  "description": "k6 load, stress, spike, soak and resilience suite for the Tofly executive dashboards, invoice export and calendar burst (CPL 6 performance testing)",
+  "scripts": {
+    "test": "node --test",
+    "perf:smoke": "k6 run scenarios/smoke.js",
+    "perf:load": "k6 run scenarios/load.js",
+    "perf:stress": "k6 run scenarios/stress.js",
+    "perf:spike": "k6 run scenarios/spike.js",
+    "perf:soak": "k6 run scenarios/soak.js",
+    "perf:resilience": "k6 run scenarios/resilience.js",
+    "perf:bdd": "k6 run scenarios/bdd.js",
+    "perf:all": "npm run perf:smoke && npm run perf:load",
+    "perf:calibrate": "node data/calibrate.mjs"
+  }
+}
