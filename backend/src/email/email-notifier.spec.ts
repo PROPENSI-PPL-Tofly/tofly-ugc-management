@@ -3,6 +3,9 @@ import type { EmailMessage, EmailSender } from './email-sender.js';
 import type { EmailLogStore, LoggedEmail } from './email-log-store.js';
 import type { EmailTemplates, RenderedEmail } from './email-templates.js';
 import { EMAIL_TIMEOUT_MS, EmailNotifier, type EmailEvent } from './email-notifier.js';
+import { reportDeliveryFailure } from '../monitoring/security-events.js';
+
+vi.mock('../monitoring/security-events.js', () => ({ reportDeliveryFailure: vi.fn() }));
 
 const NOW = new Date('2026-11-25T01:00:00.000Z');
 
@@ -562,5 +565,49 @@ describe('EmailNotifier.notify, its answer', () => {
     store.claim.mockRejectedValue(new TypeError('connection lost'));
 
     await expect(notifier.notify(EVENT)).resolves.toBe(false);
+  });
+});
+
+// OWASP A09:2025: Sentry hears of every email that did not leave, by its template and the
+// error's class alone, so an alert can fire before a creator says they never got it.
+describe('EmailNotifier, monitoring', () => {
+  beforeEach(() => {
+    vi.mocked(reportDeliveryFailure).mockClear();
+  });
+
+  it('tells Sentry about a send the mail server refused, named by its template', async () => {
+    const refusal = new Error('535 bad login for salsa@example.com');
+    const { notifier } = setup({ send: () => Promise.reject(refusal) });
+
+    await notifier.notify(EVENT);
+
+    expect(reportDeliveryFailure).toHaveBeenCalledExactlyOnceWith('email.content_scheduled', refusal);
+  });
+
+  it('tells Sentry about a retry that failed again', async () => {
+    const refusal = new TypeError('down');
+    const { notifier } = setup({ send: () => Promise.reject(refusal) });
+
+    await notifier.retry({ ...EVENT, recipient: 'salsa@example.com', payload: {} });
+
+    expect(reportDeliveryFailure).toHaveBeenCalledExactlyOnceWith('email.content_scheduled', refusal);
+  });
+
+  it('tells Sentry nothing about an email that went out', async () => {
+    const { notifier } = setup();
+
+    await notifier.notify(EVENT);
+
+    expect(reportDeliveryFailure).not.toHaveBeenCalled();
+  });
+
+  it('tells Sentry nothing while email is not set up yet, since nothing was attempted', async () => {
+    const { notifier } = setup({
+      send: () => Promise.reject(new PortNotReady('Email sending is not configured')),
+    });
+
+    await notifier.notify(EVENT);
+
+    expect(reportDeliveryFailure).not.toHaveBeenCalled();
   });
 });
