@@ -101,4 +101,11 @@ describe('DeadlineWindow (SCRUM-298, PBI-23 AC 22)', () => {
       );
     },
   );
+
+  // The message is what Sentry shows for that upstream bug, so it names the range it expected.
+  it('names the range it expected when it refuses a buffer', () => {
+    expect(() => DeadlineWindow.of({ ...FACTS, bufferDays: 15 })).toThrow(
+      'bufferDays must be a whole number from 1 to 14',
+    );
+  });
 });
