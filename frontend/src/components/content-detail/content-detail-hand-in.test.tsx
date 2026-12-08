@@ -369,3 +369,91 @@ describe("Detail Konten's hand-ins for a creator", () => {
     });
   });
 });
+
+// Pinned before the panel's modes become one state object: what an open hand-in does to the
+// foot. Each line here is how the panel behaves today.
+describe("a creator's hand-in mode, as it behaves today", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  const SENT_LINK = {
+    status: "link_submitted" as const,
+    waitingOn: null,
+    creatorActions: [],
+    links: [
+      {
+        platform: "instagram" as const,
+        url: "https://www.instagram.com/reel/ABC123/",
+        submittedAt: "2026-10-18",
+        performance: {
+          platform: "instagram" as const,
+          url: "https://www.instagram.com/reel/ABC123/",
+          views: null,
+          likes: null,
+          comments: null,
+          shares: null,
+          state: "waiting" as const,
+          lastSyncedAt: null,
+          manualAt: null,
+        },
+      },
+    ],
+  };
+
+  function foot() {
+    return screen.getByRole("dialog").querySelector("[data-modal-footer]") as HTMLElement;
+  }
+
+  it("takes Tutup out of the foot while a draft is being handed in", async () => {
+    open(detail());
+    expect(await screen.findByRole("button", { name: "Tutup" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit Draft" }));
+
+    expect(screen.queryByRole("button", { name: "Tutup" })).toBeNull();
+  });
+
+  it("opens a slot in the foot for the hand-in's own buttons only while it is open", async () => {
+    open(detail());
+    await screen.findByRole("button", { name: "Submit Draft" });
+    expect(foot().querySelectorAll(":scope > div")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit Draft" }));
+
+    expect(foot().querySelectorAll(":scope > div")).toHaveLength(1);
+  });
+
+  it("hides a touchpoint's own actions while a link is changed from its card", async () => {
+    render(
+      <ContentDetailPanel
+        contentId={CONTENT}
+        role="creator"
+        onClose={vi.fn()}
+        load={vi.fn().mockResolvedValue(detail(SENT_LINK))}
+        actions={<button type="button">Aksi Touchpoint</button>}
+        handIn={{ saveLinks: vi.fn<VideoLinksSaver>() }}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Aksi Touchpoint" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah link Instagram" }));
+
+    expect(screen.queryByRole("button", { name: "Aksi Touchpoint" })).toBeNull();
+  });
+
+  it("asks in the hand-in's own words before closing throws its typing away", async () => {
+    const { onClose } = open(detail());
+    fireEvent.click(await screen.findByRole("button", { name: "Submit Draft" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Link File Draft" }), {
+      target: { value: "https://drive.google.com/file/d/abc/view" },
+    });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    const ask = screen.getByRole("alertdialog", { name: "Batalkan pengiriman?" });
+    expect(ask).toHaveTextContent("Data yang sudah diisi akan hilang.");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

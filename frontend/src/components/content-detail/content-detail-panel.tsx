@@ -26,6 +26,17 @@ import {
 import { REQUIRED_MARK } from "@/components/ui/form-classes";
 import { FollowUpForm } from "./follow-up-form";
 import { DraftHandIn, VideoLinksHandIn } from "./hand-in";
+import {
+  ASKING_DELETE,
+  EDITING,
+  handInFor,
+  isLinkEdit,
+  noteFormFor,
+  VIEWING,
+  type FormKind,
+  type HandInKind,
+  type PanelMode,
+} from "./panel-mode";
 import type { DraftSubmitter } from "@/lib/draft-submission";
 import type { VideoLinksSaver } from "@/lib/video-links-api";
 import type { MyTaskAction } from "@/lib/my-tasks";
@@ -132,10 +143,6 @@ const STEP_TONES: Record<"admin" | "creator" | "done", { card: string; label: st
   done: { card: "border-green bg-green-wash", label: "text-green-ink" },
 };
 
-// The two decisions that start with a form rather than a request: what the form asks for, and
-// which footer command opened it (so focus can go back to it on Batal).
-type FormKind = "revise" | "reject";
-
 interface FormSpec {
   label: string;
   placeholder: string;
@@ -179,17 +186,6 @@ const OPENS_FORM: ReadonlySet<PanelActionKind> = new Set<PanelActionKind>([
   // PBI-14 (14.3): it opens the host's confirmation; the host sends it and reads the list again.
   "cancel_proposal",
 ]);
-
-/**
- * Which hand-in a creator has open in the panel: the draft's two forms, the first video links, or
- * one platform's link changed (or added) from its card once the content is sent.
- */
-type LinkEdit = `link:${VideoPlatform}`;
-type HandInKind = MyTaskAction | LinkEdit;
-
-function isLinkEdit(kind: HandInKind): kind is LinkEdit {
-  return kind.startsWith("link:");
-}
 
 /** How each hand-in is confirmed in the panel, which stays open on the content it changed. */
 const HAND_IN_CONFIRMATIONS: Record<MyTaskAction | "link", string> = {
@@ -558,8 +554,10 @@ export function ContentDetailPanel({
   const router = useRouter();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [pending, setPending] = useState<Decision | null>(null);
-  const [form, setForm] = useState<FormKind | null>(null);
-  const formOpen = form !== null;
+  // The one mode the panel is in (panel-mode.ts): a note form, a hand-in, the edit form, the delete
+  // question, or none of them.
+  const [mode, setMode] = useState<PanelMode>(VIEWING);
+  const { form } = mode;
   const [note, setNote] = useState("");
   // PBI-34, 34.2: the revision note's formatting as 34.1 takes it, and whether a screenshot is
   // still uploading, which holds Kirim Revisi back (AC 5).
@@ -581,13 +579,10 @@ export function ContentDetailPanel({
   const busy = pending !== null;
   const [attempt, setAttempt] = useState(0);
   // A creator's hand-in open in the panel, and whether it holds typing that closing would lose.
-  const [handingIn, setHandingIn] = useState<HandInKind | null>(null);
+  const handingIn = mode.handIn;
   const [handInDirty, setHandInDirty] = useState(false);
   // The panel's foot, where an open hand-in puts its own Batal and send button.
   const [footerSlot, setFooterSlot] = useState<HTMLDivElement | null>(null);
-  // PBI-25: the inline edit form, and the delete question, each open on its own.
-  const [editing, setEditing] = useState(false);
-  const [askingDelete, setAskingDelete] = useState(false);
   const { show: confirm, toast } = useToast();
 
   // Read through a ref, so a parent that passes a fresh loader function on every render does
@@ -663,18 +658,18 @@ export function ContentDetailPanel({
     revise: ports.revise ?? reviseSubmission,
     openRevisionForm: () => {
       setError(null);
-      setForm("revise");
+      setMode(noteFormFor("revise"));
       ports.openRevisionForm?.();
     },
     approveProposal: ports.approveProposal ?? approveProposal,
     rejectProposal: ports.rejectProposal ?? rejectProposal,
     openRejectForm: () => {
       setError(null);
-      setForm("reject");
+      setMode(noteFormFor("reject"));
       ports.openRejectForm?.();
     },
     // A creator hands in from this panel unless the touchpoint brings its own handler.
-    onCreatorAction: ports.onCreatorAction ?? (role === "creator" ? (action) => setHandingIn(action) : undefined),
+    onCreatorAction: ports.onCreatorAction ?? (role === "creator" ? (action) => setMode(handInFor(action)) : undefined),
     // PBI-14 (14.3): the host confirms and withdraws a pending proposal; without it, nothing shows.
     onCancelProposal: ports.onCancelProposal,
   };
@@ -694,11 +689,10 @@ export function ContentDetailPanel({
       // A 409 means someone else already moved the content on: the step on screen is stale,
       // so the note form closes and the content is read again to show where it stands now.
       if (caught instanceof DecisionError && caught.status === 409) {
-        setForm(null);
+        setMode((current) => current.afterConflict());
         setNote("");
         setNoteHtml(undefined);
         setUploading(false);
-        setEditing(false);
         void readAgain();
       }
     } finally {
@@ -773,12 +767,10 @@ export function ContentDetailPanel({
   // Every way out of the panel (✕, Escape, a press outside) asks first while a note is unsent,
   // so a stray Escape cannot throw away what the admin wrote.
   const { requestClose, confirmDialog } = useDiscardGuard({
-    isDirty: (formOpen && (note.trim() !== "" || attached)) || (handingIn !== null && handInDirty),
+    isDirty: mode.holdsUnsentWork({ note, attached, handInDirty }),
     onDiscard: onClose,
-    title: handingIn ? "Batalkan pengiriman?" : "Buang catatan revisi?",
-    message: handingIn
-      ? "Data yang sudah diisi akan hilang."
-      : "Catatan dan gambar yang belum terkirim akan hilang.",
+    title: mode.discard.title,
+    message: mode.discard.message,
   });
 
   /**
@@ -793,7 +785,7 @@ export function ContentDetailPanel({
 
   function cancelForm() {
     setCancelled(form);
-    setForm(null);
+    setMode(VIEWING);
     setError(null);
     setNote("");
     setNoteHtml(undefined);
@@ -812,22 +804,22 @@ export function ContentDetailPanel({
         eyebrow={(loaded && loaded.creatorName) || undefined}
         meta={loaded ? <HeaderMeta detail={loaded} now={now} /> : undefined}
         tools={
-          editWindow && !editing && !formOpen ? (
+          editWindow && mode.offersManage ? (
             <ManageButtons
               onEdit={() => {
                 setError(null);
-                setEditing(true);
+                setMode(EDITING);
               }}
               onDelete={() => {
                 setError(null);
-                setAskingDelete(true);
+                setMode(ASKING_DELETE);
               }}
             />
           ) : undefined
         }
         footer={
           <>
-            {formOpen || handingIn ? null : actions}
+            {mode.showsStepButtons ? actions : null}
 
             {/* An open form's own buttons take the foot, so it is never an empty bar and the send
                 button stays in view however long the note grows. */}
@@ -851,9 +843,9 @@ export function ContentDetailPanel({
               </>
             ) : null}
 
-            {handingIn ? <div ref={setFooterSlot} className="flex flex-wrap justify-end gap-2" /> : null}
+            {mode.lendsFoot ? <div ref={setFooterSlot} className="flex flex-wrap justify-end gap-2" /> : null}
 
-            {formOpen || handingIn ? null : commands.map((command) => (
+            {mode.showsStepButtons ? commands.map((command) => (
               <Button
                 key={command.kind}
                 variant={command.variant}
@@ -876,9 +868,9 @@ export function ContentDetailPanel({
               >
                 {command.label}
               </Button>
-            ))}
+            )) : null}
 
-            {showClose && !formOpen && !handingIn ? (
+            {showClose && mode.showsStepButtons ? (
               <Button variant="ghost" onClick={onClose}>
                 Tutup
               </Button>
@@ -888,17 +880,17 @@ export function ContentDetailPanel({
       >
         {loaded ? (
           <div className="flex flex-col gap-5">
-            {editWindow && editing ? (
+            {editWindow && mode.showsEditForm ? (
               <EditForm
                 detail={loaded}
                 bounds={editWindow}
                 creatorFirstName={loaded.creatorName.split(" ")[0]}
                 update={update}
-                onCancel={() => setEditing(false)}
+                onCancel={() => setMode(VIEWING)}
                 onSaved={() => {
                   // The panel stays on the content (as the prototype keeps it), reads it again for
                   // the new deadline, name and timeline step, and the lists behind it refresh (AC 5).
-                  setEditing(false);
+                  setMode(VIEWING);
                   router.refresh();
                   void readAgain();
                   confirm("Konten diperbarui");
@@ -907,7 +899,7 @@ export function ContentDetailPanel({
                 onRefused={(message) => {
                   // Someone moved the content on (a draft came in, the invoice was finalized): the
                   // form closes and the content is read again, which hides Ubah and Hapus.
-                  setEditing(false);
+                  setMode(VIEWING);
                   setError(message);
                   void readAgain();
                 }}
@@ -928,7 +920,7 @@ export function ContentDetailPanel({
                 onChanged={() => void readAgain()}
                 // Only the creator adds or changes a link, from its card; the form opens there.
                 editingLink={handingIn && isLinkEdit(handingIn) ? (handingIn.slice(5) as VideoPlatform) : null}
-                onEditLink={role === "creator" ? (platform) => setHandingIn(`link:${platform}`) : undefined}
+                onEditLink={role === "creator" ? (platform) => setMode(handInFor(`link:${platform}`)) : undefined}
                 renderLinkForm={(platform) => (
                   <VideoLinksHandIn
                     only={platform}
@@ -937,7 +929,7 @@ export function ContentDetailPanel({
                     onPartlySaved={() => void readAgain()}
                     actionsTarget={footerSlot}
                     contentId={loaded.id}
-                    onLeave={() => setHandingIn(null)}
+                    onLeave={() => setMode(VIEWING)}
                     onSent={() => handInSent(`link:${platform}`)}
                     onDirtyChange={setHandInDirty}
                   />
@@ -959,7 +951,7 @@ export function ContentDetailPanel({
                     onPartlySaved={() => void readAgain()}
                     actionsTarget={footerSlot}
                     contentId={loaded.id}
-                    onLeave={() => setHandingIn(null)}
+                    onLeave={() => setMode(VIEWING)}
                     onSent={() => handInSent(handingIn)}
                     onDirtyChange={setHandInDirty}
                   />
@@ -969,7 +961,7 @@ export function ContentDetailPanel({
                     submitDraft={handInPorts.submitDraft}
                     actionsTarget={footerSlot}
                     contentId={loaded.id}
-                    onLeave={() => setHandingIn(null)}
+                    onLeave={() => setMode(VIEWING)}
                     onSent={() => handInSent(handingIn)}
                     onDirtyChange={setHandInDirty}
                   />
@@ -1062,7 +1054,7 @@ export function ContentDetailPanel({
 
       {confirmDialog}
 
-      {loaded && askingDelete ? (
+      {loaded && mode.asksDelete ? (
         <ConfirmDialog
           title="Hapus Konten Ini?"
           message={deleteMessage(loaded.type)}
@@ -1073,10 +1065,10 @@ export function ContentDetailPanel({
           confirmLabel="Hapus"
           cancelLabel="Batal"
           onConfirm={() => {
-            setAskingDelete(false);
+            setMode(VIEWING);
             void decide("delete_content", () => remove(loaded.id));
           }}
-          onCancel={() => setAskingDelete(false)}
+          onCancel={() => setMode(VIEWING)}
         />
       ) : null}
 
