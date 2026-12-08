@@ -3,7 +3,11 @@
 import { useState, type ReactNode } from "react";
 import { InvoiceParts } from "@/components/creator-invoice/invoice-parts";
 import { InvoiceTabs } from "@/components/creator-invoice/invoice-tabs";
-import { CancelledInvoiceNotice, InvoiceTracker } from "@/components/creator-invoice/invoice-tracker";
+import {
+  CancelledInvoiceNotice,
+  EarlyEndPeriodNote,
+  InvoiceTracker,
+} from "@/components/creator-invoice/invoice-tracker";
 import { Button } from "@/components/ui/button";
 import type { AdjustmentControls } from "./adjustment-lines";
 import type { LineControls } from "./breakdown-popup";
@@ -18,6 +22,7 @@ import {
   adminTotalNote,
 } from "@/lib/admin-invoice-view";
 import { instantDay, invoiceActivity, invoiceSteps, totalAmountLabel } from "@/lib/creator-invoice";
+import { cancelledEarlyEndNote } from "@/lib/early-end-display";
 import { formatContractWindow, jakartaDay } from "@/lib/format";
 import { INVOICE_STATUS_LABELS, type InvoiceRow } from "@/lib/invoice";
 import type { InvoiceBreakdown } from "@/lib/invoice-breakdown";
@@ -106,6 +111,7 @@ export function InvoiceRincian({
           <p className="mt-0.5 text-xs text-muted">
             {`Periode ${view.periodNumber} · ${formatContractWindow(view.periodStart, view.periodEnd)}`}
           </p>
+          <EarlyEndPeriodNote originalEndDate={view.originalEndDate} />
           <p className="mt-3 flex items-center gap-1 text-xs text-muted">
             {label}
             {note === null ? null : <InfoTip text={note} label={`Tentang ${label}`} />}
@@ -114,7 +120,10 @@ export function InvoiceRincian({
         </div>
 
         {view.status === "cancelled" ? (
-          <CancelledInvoiceNotice label={INVOICE_STATUS_LABELS.cancelled} />
+          <CancelledInvoiceNotice
+            label={INVOICE_STATUS_LABELS.cancelled}
+            note={row.earlyEnd ? cancelledEarlyEndNote(row.earlyEnd.reason) : null}
+          />
         ) : (
           <InvoiceTracker steps={invoiceSteps(view)} />
         )}

@@ -19,7 +19,7 @@ import { formatContractWindow } from "@/lib/format";
 import { InvoiceActivity } from "./invoice-activity";
 import { InvoiceParts, ProofLink } from "./invoice-parts";
 import { InvoiceTabs } from "./invoice-tabs";
-import { CancelledInvoiceNotice, InvoiceTracker } from "./invoice-tracker";
+import { CancelledInvoiceNotice, EarlyEndPeriodNote, InvoiceTracker } from "./invoice-tracker";
 
 /**
  * Whose turn the invoice is: the creator's, as a banner with the move beside the ask (and the
@@ -106,6 +106,7 @@ export function CreatorInvoiceView({
         <p className="mt-0.5 text-xs text-muted">
           {`Periode ${invoice.periodNumber} · ${formatContractWindow(invoice.periodStart, invoice.periodEnd)}`}
         </p>
+        <EarlyEndPeriodNote originalEndDate={invoice.originalEndDate} />
         <p className="mt-3 flex items-center gap-1 text-xs text-muted">
           {label}
           {note === null ? null : <InfoTip text={note} label={`Tentang ${label}`} />}
