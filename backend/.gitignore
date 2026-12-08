@@ -30,3 +30,6 @@
 # mutation testing (Stryker) output and sandbox
 /reports
 .stryker-tmp/
+
+# k6 load-test reports and backend logs (performance/run-local.sh)
+/performance/results/
