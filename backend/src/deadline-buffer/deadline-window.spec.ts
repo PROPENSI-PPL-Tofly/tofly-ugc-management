@@ -83,6 +83,14 @@ describe('DeadlineWindow (SCRUM-298, PBI-23 AC 22)', () => {
       ).toBe('Deadline paling lambat 22 Des 2026 (H-9 akhir kontrak)');
     });
 
+    // Monitoring counts refusals by which line a deadline crossed, never by the day itself.
+    it('names which line a day falls on as a fixed verdict', () => {
+      expect(window.verdict('2026-12-05')).toBe('too_early');
+      expect(window.verdict('2026-12-06')).toBe('valid');
+      expect(window.verdict('2026-12-26')).toBe('valid');
+      expect(window.verdict('2026-12-27')).toBe('too_late');
+    });
+
     it('words each refusal on its own as well', () => {
       expect(window.tooEarly()).toBe('Deadline paling cepat 6 Des 2026');
       expect(window.tooLate()).toBe(

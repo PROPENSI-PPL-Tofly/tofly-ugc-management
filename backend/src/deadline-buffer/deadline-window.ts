@@ -18,6 +18,9 @@ export interface WindowFacts {
   bufferDays: number;
 }
 
+/** Where a deadline falls against the window: the only thing monitoring records of it. */
+export type DeadlineVerdict = 'valid' | 'too_early' | 'too_late';
+
 export function isBufferDays(value: unknown): value is number {
   return (
     Number.isInteger(value) &&
@@ -60,10 +63,18 @@ export class DeadlineWindow {
     );
   }
 
+  /** Which side of the window a day falls on, as a fixed label monitoring can count. */
+  verdict(day: string): DeadlineVerdict {
+    if (day < this.earliest) return 'too_early';
+    if (day > this.latest) return 'too_late';
+    return 'valid';
+  }
+
   /** Why a deadline falls outside the window, or nothing when it fits. */
   problem(day: string): string | undefined {
-    if (day < this.earliest) return this.tooEarly();
-    if (day > this.latest) return this.tooLate();
+    const verdict = this.verdict(day);
+    if (verdict === 'too_early') return this.tooEarly();
+    if (verdict === 'too_late') return this.tooLate();
     return undefined;
   }
 

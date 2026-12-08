@@ -1,5 +1,13 @@
-import { InCategories, allOf } from './audit-log-specs.js';
+import { monitored } from '../monitoring/security-events.js';
+import { ActedBy, InCategories, allOf } from './audit-log-specs.js';
 import { AuditLogsService } from './audit-logs.service.js';
+
+// The span runs the work as it is; the test checks only what the span is called and labelled.
+vi.mock('../monitoring/security-events.js', () => ({
+  monitored: vi.fn((_name: string, _attributes: unknown, work: () => unknown) =>
+    work(),
+  ),
+}));
 
 const CREATOR = 'bbbbbbbb-0000-4000-8000-000000000001';
 const GONE_CREATOR = 'bbbbbbbb-0000-4000-8000-000000000009';
@@ -36,6 +44,9 @@ describe('AuditLogsService (SCRUM-296)', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(monitored).mockImplementation((_name, _attributes, work) =>
+      work(),
+    );
     prisma.audit_logs.count.mockResolvedValue(1);
     prisma.audit_logs.findMany.mockResolvedValue([ROW]);
     prisma.creators.findMany.mockResolvedValue([
@@ -267,6 +278,53 @@ describe('AuditLogsService (SCRUM-296)', () => {
 
       expect(item.oldValues).toBeNull();
       expect(item.newValues).toBeNull();
+    });
+  });
+
+  // audit_logs only grows, so Sentry times each read. The span names how many filters and which
+  // page, never a filter's value: those hold Admin and creator ids (OWASP A09:2025).
+  describe('spans in Sentry', () => {
+    const ADMIN = 'aaaaaaaa-0000-4000-8000-000000000001';
+
+    it('times a page of the list as audit_logs.list, labelled with the filter count and the page', async () => {
+      await service.list({
+        page: 2,
+        filter: allOf([
+          new InCategories(['pengaturan']),
+          new ActedBy([ADMIN, 'system']),
+        ]),
+      });
+
+      expect(monitored).toHaveBeenCalledExactlyOnceWith(
+        'audit_logs.list',
+        { 'audit_logs.filter_count': 2, 'audit_logs.page': 2 },
+        expect.any(Function),
+      );
+      expect(JSON.stringify(vi.mocked(monitored).mock.calls)).not.toMatch(
+        /pengaturan|aaaaaaaa|system/,
+      );
+    });
+
+    it('labels an unfiltered list with no filters', async () => {
+      await service.list({ page: 1, filter: allOf([]) });
+
+      expect(monitored).toHaveBeenCalledWith(
+        'audit_logs.list',
+        { 'audit_logs.filter_count': 0, 'audit_logs.page': 1 },
+        expect.any(Function),
+      );
+    });
+
+    it('times the filter options as audit_logs.filter_options, with no labels', async () => {
+      prisma.audit_logs.groupBy.mockResolvedValue([]);
+
+      await service.filterOptions();
+
+      expect(monitored).toHaveBeenCalledExactlyOnceWith(
+        'audit_logs.filter_options',
+        {},
+        expect.any(Function),
+      );
     });
   });
 
