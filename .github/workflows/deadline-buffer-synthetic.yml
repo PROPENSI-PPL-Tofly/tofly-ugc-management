@@ -1,0 +1,172 @@
+name: Deadline Buffer synthetic check
+
+# Synthetic monitoring of "Atur Buffer Deadline" (SCRUM-298): every hour, a scripted walk through
+# the buffer reads, saves, refused values and the content deadline checks it feeds
+# (synthetic/deadline-buffer/deadline-buffer.scenario.mjs), always against the staging branch's
+# backend, checked out fresh each run. The backend runs on the runner and reports to
+# Sentry under the environment `synthetic`, so the Deadline Buffer dashboard and alerts get data
+# over time without mixing it into staging's real use.
+#
+# Same setup as audit-logs-performance.yml: a throwaway Postgres service, the real migrations and
+# roles, real sessions from AppSessionService.start(). There is no database secret and no cloud
+# credential here: the job cannot reach the staging or production database, and the scenario
+# refuses any BASE_URL that is not this runner.
+#
+# Each run is one Sentry Cron Monitor check-in (`deadline-buffer-synthetic`): in_progress, then ok
+# or error. A run that never starts (GitHub skipped or delayed it past the margin) shows as missed.
+#
+#   schedule          -> hourly at minute 17 UTC. GitHub runs schedules from the default branch only.
+#   workflow_dispatch -> one run on demand.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+jobs:
+  synthetic:
+    name: Deadline Buffer synthetic check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deadline-buffer-synthetic
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tofly_perf
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      MIGRATOR_DB_URL: postgresql://postgres:postgres@localhost:5432/tofly_perf
+      APP_DB_URL: postgresql://tofly_app:tofly_app@localhost:5432/tofly_perf?connection_limit=5
+      SENTRY_DSN: ${{ secrets.SENTRY_BACKEND_DSN }}
+      SENTRY_ENVIRONMENT: synthetic
+      # The origin the backend accepts writes from (assertSameOrigin); no frontend runs here.
+      FRONTEND_URL: http://localhost:3000
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Require the Sentry DSN
+        working-directory: .
+        run: |
+          if [ -z "$SENTRY_DSN" ]; then
+            echo "::error::secret SENTRY_BACKEND_DSN is not set; nothing would reach Sentry"
+            exit 1
+          fi
+
+      # The app under test is always staging's: main lags behind and has no monitoring code yet.
+      - name: Check out staging (the app under test)
+        uses: actions/checkout@v5
+        with:
+          ref: staging
+
+      # The scenario and seed come from this workflow's own commit, kept outside backend/ so that
+      # merging them into main never matches backend.yml's push paths (a production deploy).
+      - name: Check out the synthetic scripts
+        uses: actions/checkout@v5
+        with:
+          path: .synthetic-source
+          sparse-checkout: synthetic
+          sparse-checkout-cone-mode: true
+
+      - name: Put the scripts into the staging backend
+        run: |
+          mkdir -p synthetic
+          cp ../.synthetic-source/synthetic/deadline-buffer/* synthetic/
+          echo "app under test: staging @ $(git rev-parse --short HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - run: npm ci
+      - run: npx prisma generate
+
+      - name: Prepare the disposable database
+        run: |
+          psql "$MIGRATOR_DB_URL" -X -q -v ON_ERROR_STOP=1 -f prisma/ops/bootstrap-roles.sql
+          psql "$MIGRATOR_DB_URL" -X -q -v ON_ERROR_STOP=1 \
+            -c "create role tofly_app login password 'tofly_app'" \
+            -c "grant anon, authenticated to tofly_app"
+          DATABASE_URL="$MIGRATOR_DB_URL" DIRECT_URL="$MIGRATOR_DB_URL" npx prisma migrate deploy
+          psql "$MIGRATOR_DB_URL" -X -q -v ON_ERROR_STOP=1 -v app_role=tofly_app \
+            -f prisma/ops/hand-off-ownership.sql
+
+      - name: Seed a synthetic creator and contract
+        run: |
+          contract="$(psql "$MIGRATOR_DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f synthetic/seed-deadline-buffer.sql)"
+          echo "contract: $contract"
+          echo "CONTRACT=$contract" >> "$GITHUB_ENV"
+
+      - run: npm run build
+
+      # NODE_ENV=test keeps every trace (instrument.ts samples 10% only in production).
+      - name: Start the backend
+        env:
+          DEV_AUTH_ENABLED: "false"
+          NODE_ENV: test
+          PORT: "3101"
+        run: |
+          mkdir -p "$RUNNER_TEMP/storage"
+          DATABASE_URL="$APP_DB_URL" DIRECT_URL="$APP_DB_URL" LOCAL_STORAGE_DIR="$RUNNER_TEMP/storage" \
+            nohup node dist/main.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3101/health > /dev/null 2>&1; then
+              echo "healthy after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the backend never became healthy"
+          tail -n 60 "$RUNNER_TEMP/backend.log"
+          exit 1
+
+      - name: Create a Super Admin and an Admin session
+        env:
+          DEV_AUTH_ENABLED: "false"
+          NODE_ENV: test
+          SENTRY_DSN: ""
+        run: |
+          DATABASE_URL="$APP_DB_URL" DIRECT_URL="$APP_DB_URL" SESSION_COUNT=1 \
+            SESSIONS_FILE="$RUNNER_TEMP/synthetic-secrets/sessions.json" \
+            node performance/create-load-test-sessions.mjs
+
+      - name: Run the scenario
+        run: |
+          set -o pipefail
+          BASE_URL=http://127.0.0.1:3101 SESSIONS_FILE="$RUNNER_TEMP/synthetic-secrets/sessions.json" \
+            node synthetic/deadline-buffer.scenario.mjs | tee "$RUNNER_TEMP/scenario.md"
+
+      # The backend sends its spans in the background; give it time before the runner is gone.
+      - name: Stop the backend and flush its spans
+        if: always()
+        run: |
+          sleep 10
+          pkill -INT -f "node dist/main.js" || true
+
+      - name: Job summary
+        if: always()
+        run: |
+          { echo "## Deadline Buffer synthetic check (environment: synthetic)"; echo; cat "$RUNNER_TEMP/scenario.md"; } \
+            >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no scenario output"
+
+      - name: Backend log on failure
+        if: failure()
+        run: tail -n 80 "$RUNNER_TEMP/backend.log" || true
+
+      - name: Remove session fixtures
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/synthetic-secrets"
