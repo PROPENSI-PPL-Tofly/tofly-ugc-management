@@ -8,7 +8,9 @@ import { MyContentsController } from './my-contents.controller.js';
 import { MyContentsService } from './my-contents.service.js';
 
 const CREATOR_ID = '5b0c8a4e-2f1d-4c3b-9a8e-7d6f5e4c3b2a';
-const CONTENT_ID = '11111111-1111-1111-1111-111111111111';
+// A well-formed UUID (version 4, RFC 9562 variant), as the database generates: ParseUUIDPipe
+// checks both digits since @nestjs/common 12.6.
+const CONTENT_ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const EMPTY = {
   items: [],
   page: 1,
@@ -141,7 +143,10 @@ describe('MyContentsController', () => {
     ['an unknown status', '?status=done'],
     ['an unknown tab', '?tab=action'],
     ['an unknown sort', '?sort=asc'],
-    ['a period that ends before it starts', '?deadlineFrom=2026-10-31&deadlineTo=2026-10-01'],
+    [
+      'a period that ends before it starts',
+      '?deadlineFrom=2026-10-31&deadlineTo=2026-10-01',
+    ],
     ['page 0', '?page=0'],
     ['a SQL payload as page size', '?pageSize=5;DROP TABLE contents'],
     ['a page size above the cap', '?pageSize=51'],
@@ -169,7 +174,7 @@ describe('MyContentsController', () => {
     expect(contents.list).not.toHaveBeenCalled();
   });
 
-  it("answers GET /me/contents/:id with the detail, scoped to the calling creator", async () => {
+  it('answers GET /me/contents/:id with the detail, scoped to the calling creator', async () => {
     const before = Date.now();
 
     const response = await request(app.getHttpServer())
@@ -184,14 +189,24 @@ describe('MyContentsController', () => {
     expect(options).toEqual({ creatorId: CREATOR_ID });
   });
 
-  it('answers 400 for a malformed content id before the detail service is touched', async () => {
-    const response = await request(app.getHttpServer())
-      .get('/me/contents/not-a-uuid')
-      .set(DEV_CREATOR_HEADER, CREATOR_ID);
+  it.each([
+    ['text', 'not-a-uuid'],
+    // UUID-shaped but with no valid version or variant digit; 12.0's pipe let it through.
+    [
+      'a UUID-shaped id with no valid variant',
+      '11111111-1111-1111-1111-111111111111',
+    ],
+  ])(
+    'answers 400 for a malformed content id (%s) before the detail service is touched',
+    async (_label, id) => {
+      const response = await request(app.getHttpServer())
+        .get(`/me/contents/${id}`)
+        .set(DEV_CREATOR_HEADER, CREATOR_ID);
 
-    expect(response.status).toBe(400);
-    expect(detail.getDetail).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(400);
+      expect(detail.getDetail).not.toHaveBeenCalled();
+    },
+  );
 
   it('answers 401 for the detail without reading anything when no creator is identified', async () => {
     const response = await request(app.getHttpServer()).get(
