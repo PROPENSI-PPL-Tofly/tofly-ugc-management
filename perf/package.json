@@ -5,6 +5,7 @@
   "description": "k6 load, stress, spike, soak and resilience suite for the Tofly executive dashboards, invoice export and calendar burst (CPL 6 performance testing)",
   "scripts": {
     "test": "node --test",
+    "test:cov": "node --test --experimental-test-coverage --test-coverage-include='lib/**' --test-coverage-include='data/seed-plan.js' --test-coverage-exclude='data/*.mjs' --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100",
     "perf:smoke": "k6 run scenarios/smoke.js",
     "perf:load": "k6 run scenarios/load.js",
     "perf:stress": "k6 run scenarios/stress.js",
