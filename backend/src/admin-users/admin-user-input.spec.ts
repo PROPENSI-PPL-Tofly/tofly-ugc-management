@@ -127,6 +127,9 @@ describe('checkConfirmationCode', () => {
   it.each([
     ['five digits', { code: '48219' }],
     ['letters', { code: '48219a' }],
+    ['seven digits', { code: '4821930' }],
+    ['six digits after a letter', { code: 'a482193' }],
+    ['six digits before a letter', { code: '482193a' }],
     ['no code', {}],
     ['a number', { code: 482193 }],
   ])('refuses %s', (_label, body) => {

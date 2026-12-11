@@ -6,6 +6,7 @@ import {
 import {
   AdminConfirmationService,
   CONFIRMATION_WINDOW_MINUTES,
+  confirmationEmail,
 } from './admin-confirmation.service.js';
 import {
   reportDeliveryFailure,
@@ -410,5 +411,48 @@ describe('AdminConfirmationService monitoring', () => {
 
     expect(reportSecurityEvent).not.toHaveBeenCalled();
     expect(reportDeliveryFailure).not.toHaveBeenCalled();
+  });
+});
+
+// Mutation testing (Stryker) found these held by the code but by no test.
+describe('AdminConfirmationService, pinned after mutation testing', () => {
+  it('writes the whole confirmation email, from Tofly', () => {
+    expect(confirmationEmail('gunta@tofly.id', CODE)).toEqual({
+      to: 'gunta@tofly.id',
+      senderName: 'Tofly',
+      subject: 'Kode konfirmasi Tofly',
+      text: [
+        'Kode konfirmasi Tofly kamu: 482193',
+        '',
+        'Kode ini dipakai untuk mengubah role, menambah Super Admin, atau menonaktifkan Admin di Pengguna Admin.',
+        'Kode berlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.',
+        '',
+        'Kalau kamu tidak meminta kode ini, segera hubungi tim Tofly.',
+      ].join('\n'),
+    });
+  });
+
+  it("reads only the Super Admin's own email, by their id", async () => {
+    const { prisma, service } = setup();
+
+    await service.request(USER);
+
+    expect(prisma.users.findUnique).toHaveBeenCalledWith({
+      where: { id: USER },
+      select: { email: true },
+    });
+  });
+
+  it('takes the per-user lock as a transaction-scoped advisory lock on this Super Admin', async () => {
+    const { tx, service } = setup();
+
+    await service.request(USER);
+
+    const [query, subject] = tx.$executeRaw.mock.calls[0] as [
+      TemplateStringsArray,
+      string,
+    ];
+    expect(query.join('?')).toBe('select pg_advisory_xact_lock(hashtext(?))');
+    expect(subject).toBe(`confirm:${USER}`);
   });
 });
