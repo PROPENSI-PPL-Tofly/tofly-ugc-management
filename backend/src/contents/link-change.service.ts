@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma, type content_status } from '@prisma/client';
+import type { content_status } from '@prisma/client';
 import { jakartaDay } from '../creators/evergreen.js';
 import {
   lockContractOfContent,
@@ -31,6 +31,7 @@ import {
   type StoredLink,
 } from './link-change.js';
 import type { PlatformLink } from './link-request.js';
+import { isUniqueViolation } from '../unique-violation.js';
 
 /** What the controllers depend on, so the persistence can be stubbed. */
 export interface LinkChanger {
@@ -137,14 +138,6 @@ export interface LinkChangeClient {
   ): Promise<T>;
 }
 
-/** The same platform linked by a request that committed between this one's read and write. */
-function isPlatformTaken(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002'
-  );
-}
-
 function storeRefusal(error: unknown): unknown {
   if (isLinkTaken(error)) {
     return new ConflictException({
@@ -152,7 +145,8 @@ function storeRefusal(error: unknown): unknown {
       message: 'Link ini sudah dipakai di konten lain',
     });
   }
-  if (isPlatformTaken(error)) {
+  // The same platform linked by a request that committed between this one's read and write.
+  if (isUniqueViolation(error)) {
     return new ConflictException({
       code: 'LINK_EXISTS',
       message:

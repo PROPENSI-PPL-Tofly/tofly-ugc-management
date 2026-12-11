@@ -29,6 +29,7 @@ import {
   type NewCreatorErrors,
 } from './new-creator.js';
 import { submittedPlatforms } from './submitted-platforms.js';
+import { isUniqueViolation } from '../unique-violation.js';
 
 /** The creator with everything an edit is compared with and judged against. */
 const EDITED_CREATOR = {
@@ -251,14 +252,6 @@ function assertTermsAllowed(
   if (Object.keys(errors).length > 0) throw invalidEdit(errors);
 }
 
-// users.email is the only unique column of users this update can collide on.
-function isEmailTaken(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002'
-  );
-}
-
 /**
  * "Ubah Data" (PBI-16): one transaction that locks the creator and every contract of theirs,
  * reads them, refuses what the policy does not allow, then writes and records only what changed.
@@ -406,7 +399,8 @@ export class CreatorEditService implements CreatorEditor {
         data: { email, updated_at: now },
       })
       .catch((error: unknown) => {
-        throw isEmailTaken(error)
+        // users.email is the only unique column of users this update can collide on.
+        throw isUniqueViolation(error)
           ? invalidEdit({ email: 'Email sudah dipakai' })
           : error;
       });
