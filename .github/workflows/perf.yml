@@ -50,7 +50,7 @@ jobs:
           node-version: 22
       - name: Unit and end-to-end tests of the pure layer
         working-directory: perf
-        run: npm test
+        run: npm run test:cov
 
   k6:
     # Only when a target is configured and the run was asked for (dispatch) or scheduled.
