@@ -13,6 +13,11 @@ describe('superAdminEmail', () => {
     ['blank', '   ', null],
     ['a clean address', 'dev@tofly.id', 'dev@tofly.id'],
     ['an address with spaces and capitals', '  Dev@Tofly.ID ', 'dev@tofly.id'],
+    [
+      'an address of exactly 254 characters',
+      `${'a'.repeat(249)}@t.id`,
+      `${'a'.repeat(249)}@t.id`,
+    ],
   ])('reads %s', (_label, raw, expected) => {
     expect(superAdminEmail(raw)).toBe(expected);
   });
@@ -234,5 +239,47 @@ describe('SuperAdminBootstrap.onApplicationBootstrap', () => {
     expect(log.warn).toHaveBeenCalledWith(
       'SUPER_ADMIN_EMAIL is not a valid email address; no Super Admin was set',
     );
+  });
+});
+
+// Mutation testing (Stryker) found these held by the code but by no test.
+describe('SuperAdminBootstrap.ensure, pinned after mutation testing', () => {
+  it('lets a database error other than a duplicate through', async () => {
+    const conflict = new Prisma.PrismaClientKnownRequestError(
+      'Write conflict',
+      {
+        code: 'P2034',
+        clientVersion: 'test',
+      },
+    );
+    const { bootstrap } = setup({ createError: conflict });
+
+    await expect(bootstrap.ensure('dev@tofly.id')).rejects.toBe(conflict);
+  });
+
+  it('logs a promotion as one', async () => {
+    const { log, bootstrap } = setup({
+      existing: { id: 'user-1', creators: null },
+    });
+
+    await bootstrap.ensure('dev@tofly.id');
+
+    expect(log.log).toHaveBeenCalledExactlyOnceWith(
+      'First Super Admin set from SUPER_ADMIN_EMAIL (promoted)',
+    );
+  });
+
+  // The other instance set the Super Admin; this one changed nothing, so it says nothing.
+  it('logs nothing when another instance added the same address first', async () => {
+    const duplicate = new Prisma.PrismaClientKnownRequestError('Unique', {
+      code: 'P2002',
+      clientVersion: 'test',
+    });
+    const { log, bootstrap } = setup({ createError: duplicate });
+
+    await bootstrap.ensure('dev@tofly.id');
+
+    expect(log.log).not.toHaveBeenCalled();
+    expect(log.warn).not.toHaveBeenCalled();
   });
 });
