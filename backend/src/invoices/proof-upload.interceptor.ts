@@ -19,10 +19,10 @@ import {
  * proof. File names are read as UTF-8, as browsers send them.
  */
 const MulterProof = FileInterceptor('file', {
-  // busboy counts its limits inclusively: a file of exactly fileSize bytes is already "too large"
-  // and one part refuses a lone file. So the file limit is one byte over the rule, which
-  // checkPaymentProof applies exactly, and files with fields allow exactly one file part.
-  limits: { fileSize: PROOF_MAX_BYTES + 1, files: 1, fields: 0 },
+  // Since multer 2.5 a file of exactly fileSize bytes is accepted and the next byte refused, so the
+  // limit is the rule itself (multer 2.2 refused the limit inclusively, and this was one byte
+  // over). files: 1 with fields: 0 allows exactly one file part.
+  limits: { fileSize: PROOF_MAX_BYTES, files: 1, fields: 0 },
   defParamCharset: 'utf8',
 });
 
