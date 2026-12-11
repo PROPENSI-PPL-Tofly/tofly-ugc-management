@@ -2,8 +2,9 @@
 // Turn three report-only baseline runs into enforced p95 budgets: the enforced value is 1.5x the
 // worst p95 observed, a regression tripwire with headroom rather than a user-facing SLO.
 //
-// Not unit-tested (it reads the filesystem): the arithmetic is one line and its inputs are the
-// operator's own baseline files.
+// This file is the thin CLI: it reads the operator's baseline files and writes the budget file.
+// The arithmetic lives in lib/calibrate.js and is unit-tested there; only the filesystem glue is
+// here.
 //
 //   node data/calibrate.mjs <machineClass> <profile> <rows>
 //
@@ -13,6 +14,7 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { computeBudgets, mergeBudget } from "../lib/calibrate.js";
 
 const [machineClass, profile, rows] = process.argv.slice(2);
 if (!machineClass || !profile || !rows) {
@@ -33,21 +35,11 @@ if (runs.length === 0) {
   process.exit(1);
 }
 
-// 1.5x the worst p95 per endpoint across the baselines.
-const worst = {};
-for (const run of runs) {
-  for (const [endpoint, p95] of Object.entries(run)) {
-    worst[endpoint] = Math.max(worst[endpoint] ?? 0, p95);
-  }
-}
-const budget = Object.fromEntries(
-  Object.entries(worst).map(([endpoint, p95]) => [endpoint, { p95: Math.ceil(p95 * 1.5) }]),
-);
+// The arithmetic lives in lib/calibrate.js and is unit-tested there.
+const budget = computeBudgets(runs);
 
 const budgets = JSON.parse(readFileSync(budgetsPath, "utf8"));
-budgets[machineClass] = budgets[machineClass] ?? {};
-budgets[machineClass][`${profile}-${rows}`] = budget;
-writeFileSync(budgetsPath, JSON.stringify(budgets, null, 2) + "\n");
+writeFileSync(budgetsPath, JSON.stringify(mergeBudget(budgets, machineClass, profile, rows, budget), null, 2) + "\n");
 
 console.log(`calibrated ${machineClass}/${profile}-${rows} from ${runs.length} runs`);
 console.log(JSON.stringify(budget, null, 2));
