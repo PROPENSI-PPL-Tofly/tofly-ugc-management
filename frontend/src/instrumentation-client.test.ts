@@ -101,7 +101,23 @@ describe("instrumentation-client", () => {
           userInfo: false,
           cookies: false,
           httpBodies: [],
-          urlQueryParams: { deny: ["code", "state", "token", "email"] },
+          urlQueryParams: { deny: ["code", "state", "token", "email", "q"] },
+        }),
+      }),
+    );
+  });
+
+  // A page load records the page URL, and every list keeps its search in it
+  // (/admin/creators?q=nadia), so what an admin searched for is filtered like ?email= is.
+  it("keeps what an admin searched for (?q=) out of page URLs", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);
+
+    await loadClient();
+
+    expect(init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataCollection: expect.objectContaining({
+          urlQueryParams: { deny: expect.arrayContaining(["q"]) },
         }),
       }),
     );
