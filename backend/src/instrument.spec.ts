@@ -105,9 +105,22 @@ describe('instrument.ts — Sentry boot wiring', () => {
         response: { deny: ['set-cookie'] },
       },
       httpBodies: [],
-      urlQueryParams: { deny: ['code', 'state', 'token', 'email'] },
+      urlQueryParams: { deny: ['code', 'state', 'token', 'email', 'q'] },
       databaseQueryData: false,
       stackFrameVariables: false,
+    });
+  });
+
+  // Every list's search box sends what the admin typed as ?q=: a creator's name, an email, a
+  // content title. A request span keeps its URL, so the search goes the way of ?code= and ?email=.
+  it('keeps what an admin searched for (?q=) out of Sentry', async () => {
+    vi.stubEnv('SENTRY_DSN', DSN);
+
+    await loadInstrument();
+
+    const options = vi.mocked(init).mock.calls[0][0]!;
+    expect(options.dataCollection?.urlQueryParams).toEqual({
+      deny: expect.arrayContaining(['q']),
     });
   });
 

@@ -82,7 +82,7 @@ describe("Sentry server/edge boot configs", () => {
             response: { deny: ["set-cookie"] },
           },
           httpBodies: [],
-          urlQueryParams: { deny: ["code", "state", "token", "email"] },
+          urlQueryParams: { deny: ["code", "state", "token", "email", "q"] },
           databaseQueryData: false,
           stackFrameVariables: false,
         },

@@ -22,8 +22,9 @@ Sentry.init({
   profileSessionSampleRate: isProduction ? 0.1 : 1.0,
   profileLifecycle: 'trace',
   // SDK v11 collects every body, cookie, header and query value by default. Ours carry one-time
-  // login codes (POST /auth/email/verify), OAuth ?code=/?state= and the session cookie, none of
-  // which may reach a third party's logs. Errors and traces still arrive; only their payloads don't.
+  // login codes (POST /auth/email/verify), OAuth ?code=/?state=, what an admin searched for (?q=,
+  // often a creator's name or email) and the session cookie, none of which may reach a third
+  // party's logs. Errors and traces still arrive; only their payloads don't.
   dataCollection: {
     userInfo: false,
     cookies: false,
@@ -32,7 +33,7 @@ Sentry.init({
       response: { deny: ['set-cookie'] },
     },
     httpBodies: [],
-    urlQueryParams: { deny: ['code', 'state', 'token', 'email'] },
+    urlQueryParams: { deny: ['code', 'state', 'token', 'email', 'q'] },
     databaseQueryData: false,
     stackFrameVariables: false,
   },
