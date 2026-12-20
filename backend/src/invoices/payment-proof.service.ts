@@ -12,7 +12,6 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import {
   ADMIN_ACCOUNT_SELECT,
   adminName,
@@ -31,6 +30,7 @@ import { invoiceState, notAwaitingProof } from './invoice-lifecycle.js';
 import type { CheckedProof } from './payment-proof-file.js';
 import { AuditLogger } from '../audit/audit-logger.js';
 import { joinName } from '../creators/evergreen.js';
+import { isUniqueViolation } from '../unique-violation.js';
 
 /** The database operations this service uses. */
 export type PaymentProofClient = Pick<
@@ -64,13 +64,6 @@ export function proofUrl(contractId: string, audience: ProofAudience): string {
   return audience === 'admin'
     ? `/api/invoices/${contractId}/payment-proof`
     : `/api/me/invoices/${contractId}/payment-proof`;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002'
-  );
 }
 
 @Injectable()

@@ -9,9 +9,9 @@ import {
   Optional,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { EMAIL_FORMAT, MAX_EMAIL_LENGTH } from '../../creators/new-creator.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { isUniqueViolation } from '../../unique-violation.js';
 
 export type BootstrapOutcome =
   'unset' | 'exists' | 'promoted' | 'created' | 'creator';
@@ -59,13 +59,6 @@ type BootstrapClient = {
 };
 
 type BootstrapLog = Pick<Logger, 'log' | 'warn'>;
-
-function isDuplicate(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002'
-  );
-}
 
 @Injectable()
 export class SuperAdminBootstrap implements OnApplicationBootstrap {
@@ -117,7 +110,7 @@ export class SuperAdminBootstrap implements OnApplicationBootstrap {
       );
     } catch (error) {
       // Another instance starting at the same time added the same address first.
-      if (!isDuplicate(error)) throw error;
+      if (!isUniqueViolation(error)) throw error;
       outcome = 'exists';
     }
 

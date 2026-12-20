@@ -30,6 +30,7 @@ import {
   type ContentScheduling,
 } from '../deadline-buffer/deadline-scheduling.js';
 import { DEFAULT_BUFFER_DAYS } from '../deadline-buffer/deadline-window.js';
+import { isUniqueViolation } from '../unique-violation.js';
 
 const ONBOARDED_SELECT = {
   id: true,
@@ -67,15 +68,6 @@ function invalid(errors: FieldErrors): UnprocessableEntityException {
     message: 'Data creator tidak valid',
     errors,
   });
-}
-
-// users.email is the only unique column this write can collide on: the creator, contract and
-// social account rows are all new, so their unique keys cannot already exist.
-function isEmailTaken(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002'
-  );
 }
 
 /**
@@ -238,7 +230,9 @@ export class CreatorOnboardingService implements CreatorOnboarder {
         return created;
       })
       .catch((error: unknown) => {
-        throw isEmailTaken(error)
+        // users.email is the only unique column this write can collide on: the creator,
+        // contract and social account rows are all new, so their unique keys cannot already exist.
+        throw isUniqueViolation(error)
           ? invalid({ email: 'Email sudah dipakai' })
           : error;
       });

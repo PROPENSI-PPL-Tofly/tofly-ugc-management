@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type {
   LinkResult,
@@ -6,16 +5,10 @@ import type {
   SocialAccountLinker,
 } from './ports.js';
 import { tokenContext, type TokenCipher } from './token-cipher.js';
+import { isUniqueViolation } from '../unique-violation.js';
 
 /** The slice of Prisma the linker touches, so tests stub exactly that. */
 export type SocialAccountRows = Pick<PrismaService, 'social_accounts'>;
-
-function isUniqueViolation(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002'
-  );
-}
 
 /**
  * Keeps a connected account in social_accounts (PBI-19; the store 19.3 builds its endpoints on).

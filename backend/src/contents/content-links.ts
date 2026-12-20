@@ -1,5 +1,6 @@
 import { Prisma, type social_platform } from '@prisma/client';
 import { SOCIAL_PLATFORMS } from '../creators/new-creator.js';
+import { isUniqueViolation } from '../unique-violation.js';
 
 // A content item's video links (PBI-38): at most one per platform, each video on one content
 // only. The rules every reader and writer of content_links shares live here, without a
@@ -109,8 +110,7 @@ export function linkPlatforms(
 /** A link refused because the same video is already stored on another content (AC 5). */
 export function isLinkTaken(error: unknown): boolean {
   return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === 'P2002' &&
+    isUniqueViolation(error) &&
     String(error.meta?.target).includes('normalized_url')
   );
 }
