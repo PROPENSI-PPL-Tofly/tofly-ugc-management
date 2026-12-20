@@ -19,9 +19,9 @@ import {
  * one screenshot. File names are read as UTF-8, as browsers send them.
  */
 const MulterNoteImage = FileInterceptor('file', {
-  // busboy counts its limits inclusively: a file of exactly fileSize bytes is already "too
-  // large", so the limit is one byte over the rule, which the check applies exactly (AC 4).
-  limits: { fileSize: IMAGE_MAX_BYTES + 1, files: 1, fields: 0 },
+  // Since multer 2.5 a file of exactly fileSize bytes is accepted and the next byte refused, so the
+  // limit is the rule itself (AC 4); multer 2.2 refused the limit inclusively.
+  limits: { fileSize: IMAGE_MAX_BYTES, files: 1, fields: 0 },
   defParamCharset: 'utf8',
 });
 
