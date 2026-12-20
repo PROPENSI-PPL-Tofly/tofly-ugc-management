@@ -10,7 +10,12 @@
  */
 export const ACCESS_CLOSED = "Akun ini tidak punya akses ke Tofly. Hubungi tim Tofly kalau ada pertanyaan.";
 
-export type LoginError = "not_authorized" | "sign_in_failed" | "cancelled" | "session_expired";
+export type LoginError =
+  | "not_authorized"
+  | "sign_in_failed"
+  | "cancelled"
+  | "session_expired"
+  | "email_changed";
 
 export const LOGIN_ERROR_MESSAGES: Record<LoginError, string> = {
   sign_in_failed: "Gagal masuk dengan Google. Silakan coba lagi.",
@@ -18,6 +23,9 @@ export const LOGIN_ERROR_MESSAGES: Record<LoginError, string> = {
   // Set by the browser when an action came back 401 (lib/api-client.ts), not by the callback.
   session_expired: "Sesi Anda sudah berakhir. Silakan masuk lagi untuk melanjutkan.",
   not_authorized: ACCESS_CLOSED,
+  // SCRUM-330: set by the page after a Super Admin changed their own login email, which ended
+  // every session of theirs, this one too.
+  email_changed: "Email kamu sudah diganti. Masuk lagi dengan email baru.",
 };
 
 function isLoginError(value: string): value is LoginError {

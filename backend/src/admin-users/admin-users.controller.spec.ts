@@ -4,11 +4,13 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { GUARDS_METADATA, HTTP_CODE_METADATA } from '@nestjs/common/constants';
+import type { Response } from 'express';
 import type { AdminRequest } from '../auth/admin.guard.js';
 import { SuperAdminGuard } from '../auth/super-admin.guard.js';
 import { AdminUsersController } from './admin-users.controller.js';
 import type { AppSessionService } from '../auth/session/session.service.js';
 import type { AdminConfirmationService } from './admin-confirmation.service.js';
+import type { AdminEmailChangeService } from './admin-email-change.service.js';
 import type { AdminUsersService } from './admin-users.service.js';
 
 // SCRUM-246 (PBI-23): "Pengguna Admin" answers Super Admins only (AC 3, OWASP A01:2025).
@@ -32,17 +34,25 @@ function setup(confirmed = false) {
     cookieName: vi.fn(() => COOKIE),
     isConfirmed: vi.fn().mockResolvedValue(confirmed),
     confirmedUntil: vi.fn().mockResolvedValue(null),
+    logout: vi.fn().mockResolvedValue(undefined),
   };
   const confirmation = {
     request: vi.fn().mockResolvedValue({ validMinutes: 10 }),
     verify: vi.fn().mockResolvedValue({ confirmedUntil: 'later' }),
   };
+  const emailChange = {
+    request: vi
+      .fn()
+      .mockResolvedValue({ changeId: 'change-1', validMinutes: 10 }),
+    confirm: vi.fn().mockResolvedValue({ admin: { id: ID }, signedOut: false }),
+  };
   const controller = new AdminUsersController(
     service as unknown as AdminUsersService,
     sessions as unknown as AppSessionService,
     confirmation as unknown as AdminConfirmationService,
+    emailChange as unknown as AdminEmailChangeService,
   );
-  return { service, sessions, confirmation, controller };
+  return { service, sessions, confirmation, emailChange, controller };
 }
 
 const SIGNED_IN = { ...SUPER, cookies: { [COOKIE]: 'opaque-id' } };
@@ -234,5 +244,169 @@ describe('AdminUsersController', () => {
     const { controller } = setup();
 
     await expect(act(controller)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
+// SCRUM-330: "Ganti Email", for a regular Admin or the Super Admin themselves; the service decides
+// whose email may change, so the routes only hand it who asks, whose email and the checked body.
+describe('AdminUsersController, Ganti Email (OWASP A01:2025)', () => {
+  const CHANGE = '6d2c1b0a-9f8e-4d7c-b6a5-4433221100ff';
+  // Used only after a change of their own email; these confirm other Admins.
+  const response = { clearCookie: vi.fn() } as unknown as Response;
+
+  it('asks for a code with the signed-in Super Admin, the target and the checked address, answering 200', async () => {
+    const { emailChange, controller } = setup();
+
+    const answer = await controller.requestEmailChange(
+      ID,
+      { email: ' Bimo.Baru@Tofly.ID ' },
+      SUPER,
+    );
+
+    expect(emailChange.request).toHaveBeenCalledWith(
+      'user-super',
+      ID,
+      'bimo.baru@tofly.id',
+    );
+    expect(answer).toEqual({ changeId: 'change-1', validMinutes: 10 });
+    expect(
+      Reflect.getMetadata(
+        HTTP_CODE_METADATA,
+        AdminUsersController.prototype.requestEmailChange,
+      ),
+    ).toBe(200);
+  });
+
+  it('refuses an address that is no address before the service runs', async () => {
+    const { emailChange, controller } = setup();
+
+    await expect(
+      controller.requestEmailChange(ID, { email: 'bimo' }, SUPER),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(emailChange.request).not.toHaveBeenCalled();
+  });
+
+  it('confirms with the signed-in Super Admin, the target, the challenge and the six digits, answering 200', async () => {
+    const { emailChange, controller } = setup();
+
+    const answer = await controller.confirmEmailChange(
+      ID,
+      CHANGE,
+      { code: ' 482193 ' },
+      SIGNED_IN,
+      response,
+    );
+
+    expect(emailChange.confirm).toHaveBeenCalledWith(
+      'user-super',
+      ID,
+      CHANGE,
+      '482193',
+    );
+    expect(answer).toEqual({ admin: { id: ID }, signedOut: false });
+    expect(
+      Reflect.getMetadata(
+        HTTP_CODE_METADATA,
+        AdminUsersController.prototype.confirmEmailChange,
+      ),
+    ).toBe(200);
+  });
+
+  it('refuses a code that is not six digits before checking it', async () => {
+    const { emailChange, controller } = setup();
+
+    await expect(
+      controller.confirmEmailChange(
+        ID,
+        CHANGE,
+        { code: '4821' },
+        SIGNED_IN,
+        response,
+      ),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(emailChange.confirm).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'asking for a code',
+      (c: AdminUsersController) =>
+        c.requestEmailChange(ID, { email: 'bimo.baru@tofly.id' }, {}),
+    ],
+    [
+      'confirming',
+      (c: AdminUsersController) =>
+        c.confirmEmailChange(ID, CHANGE, { code: '482193' }, {}, response),
+    ],
+  ])(
+    'answers 401 to %s with no Super Admin behind the request',
+    async (_, call) => {
+      const { emailChange, controller } = setup();
+
+      await expect(call(controller)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(emailChange.request).not.toHaveBeenCalled();
+      expect(emailChange.confirm).not.toHaveBeenCalled();
+    },
+  );
+});
+
+// SCRUM-330: a Super Admin who changed their own email has had every session ended, this one too,
+// so the browser's copy of it goes in the same answer, and only once the change is committed.
+describe('AdminUsersController, Ganti Email of your own address (OWASP A07:2025)', () => {
+  const CHANGE = '6d2c1b0a-9f8e-4d7c-b6a5-4433221100ff';
+  const response = { clearCookie: vi.fn() } as unknown as Response;
+
+  it('removes the session cookie after a committed change of their own email', async () => {
+    const { emailChange, sessions, controller } = setup();
+    emailChange.confirm.mockResolvedValue({
+      admin: { id: 'user-super' },
+      signedOut: true,
+    });
+
+    const answer = await controller.confirmEmailChange(
+      'user-super',
+      CHANGE,
+      { code: '482193' },
+      SIGNED_IN,
+      response,
+    );
+
+    expect(sessions.logout).toHaveBeenCalledWith('opaque-id', response);
+    expect(answer).toEqual({ admin: { id: 'user-super' }, signedOut: true });
+  });
+
+  it('keeps the session of a Super Admin who changed another Admin email', async () => {
+    const { sessions, controller } = setup();
+
+    await controller.confirmEmailChange(
+      ID,
+      CHANGE,
+      { code: '482193' },
+      SIGNED_IN,
+      response,
+    );
+
+    expect(sessions.logout).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session and its cookie when the change is refused', async () => {
+    const { emailChange, sessions, controller } = setup();
+    const refused = new UnprocessableEntityException({
+      code: 'CONFIRMATION_WRONG',
+    });
+    emailChange.confirm.mockRejectedValue(refused);
+
+    await expect(
+      controller.confirmEmailChange(
+        'user-super',
+        CHANGE,
+        { code: '482193' },
+        SIGNED_IN,
+        response,
+      ),
+    ).rejects.toBe(refused);
+    expect(sessions.logout).not.toHaveBeenCalled();
   });
 });

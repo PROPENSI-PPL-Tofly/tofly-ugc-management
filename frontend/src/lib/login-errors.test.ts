@@ -51,3 +51,18 @@ describe("loginErrorMessage", () => {
     expect(loginErrorMessage(value)).toBeNull();
   });
 });
+
+// SCRUM-330: a Super Admin who changed their own login email was signed out by that change.
+describe("loginErrorMessage after an email change", () => {
+  it("says the email changed and to sign in with the new one", () => {
+    expect(loginErrorMessage("email_changed")).toBe(
+      "Email kamu sudah diganti. Masuk lagi dengan email baru.",
+    );
+  });
+
+  // Not the expired-session words: the session did not lapse, the change ended it on purpose.
+  it("does not read as an expired session or a refused account", () => {
+    expect(loginErrorMessage("email_changed")).not.toBe(LOGIN_ERROR_MESSAGES.session_expired);
+    expect(loginErrorMessage("email_changed")).not.toBe(ACCESS_CLOSED);
+  });
+});

@@ -81,6 +81,17 @@ export function checkAdminChange(input: unknown): AdminChange {
   return role === undefined ? { name } : { name, role };
 }
 
+/**
+ * "Ganti Email" (SCRUM-330): the new login email of an Admin, read as Tambah Admin reads one, so
+ * the address a code is bound to is the address that would be stored.
+ */
+export function checkEmailChange(input: unknown): string {
+  const errors: Errors = {};
+  const email = checkEmail(bodyOf(input).email, errors).toLowerCase();
+  refuseIfAny(errors);
+  return email;
+}
+
 /** The six digits of an email confirmation code. */
 export function checkConfirmationCode(input: unknown): string {
   const code = bodyOf(input).code;

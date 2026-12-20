@@ -18,10 +18,13 @@ import {
   type AuditActorReader,
   type AuditWriter,
 } from '../audit/audit-logger.js';
-import { forbidden } from '../auth/admin.guard.js';
 import type { AdminRole } from '../auth/google/ports.js';
 import type { Paging } from '../creators/paging.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  lockSuperAdmins,
+  refuseUnlessStillSuperAdmin,
+} from './admin-locks.js';
 import type { AdminChange, NewAdmin } from './admin-user-input.js';
 import type {
   AdminUserDto,
@@ -85,7 +88,7 @@ export function adminNotFound(): NotFoundException {
   });
 }
 
-function emailTaken(): UnprocessableEntityException {
+export function emailTaken(): UnprocessableEntityException {
   return new UnprocessableEntityException({
     message: 'Data admin tidak valid',
     errors: { email: 'Email sudah dipakai' },
@@ -113,7 +116,7 @@ function invalidRole(message: string): UnprocessableEntityException {
 const OWN_ROLE = 'Kamu tidak bisa mengubah role akunmu sendiri.';
 const LAST_SUPER_ADMIN = 'Minimal harus ada satu Super Admin';
 
-function isDuplicate(error: unknown): boolean {
+export function isDuplicate(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2002'
@@ -381,33 +384,17 @@ export class AdminUsersService {
     return this.readAdmin(tx, id);
   }
 
-  /**
-   * Locks every active Super Admin and the target, in id order, before anything is read, so two
-   * Super Admins demoting or deactivating each other wait for one another instead of both seeing
-   * a second Super Admin, and cannot deadlock. Answers the active Super Admins as the lock found
-   * them.
-   */
+  /** See lockSuperAdmins in admin-locks.ts, shared with the email change (SCRUM-330). */
   protected async lockSuperAdmins(
     tx: AdminUsersTransaction,
     id: string,
   ): Promise<string[]> {
-    const rows = (await tx.$queryRaw`
-      select id, (admin_role = 'super_admin' and is_active) as active_super
-      from users
-      where (admin_role = 'super_admin' and is_active) or id = ${id}::uuid
-      order by id for update`) as { id: string; active_super: boolean }[];
-    return rows.filter((row) => row.active_super).map((row) => row.id);
+    return lockSuperAdmins(tx, id);
   }
 
-  /**
-   * SuperAdminGuard read the actor's role when the request came in. Another Super Admin may have
-   * demoted or deactivated them while this request waited for the lock, so the rows the lock found
-   * decide (OWASP A01:2025).
-   */
+  /** See refuseUnlessStillSuperAdmin in admin-locks.ts. */
   protected refuseUnlessStillSuperAdmin(actorId: string, supers: string[]): void {
-    if (!supers.includes(actorId)) {
-      throw forbidden('Halaman ini hanya untuk Super Admin');
-    }
+    refuseUnlessStillSuperAdmin(actorId, supers);
   }
 
   /** Whether taking this Admin's Super Admin access away would leave no active Super Admin. */

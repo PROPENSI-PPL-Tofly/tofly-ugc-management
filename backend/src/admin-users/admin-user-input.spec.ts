@@ -2,6 +2,7 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import {
   checkAdminChange,
   checkConfirmationCode,
+  checkEmailChange,
   checkNewAdmin,
 } from './admin-user-input.js';
 
@@ -133,6 +134,42 @@ describe('checkConfirmationCode', () => {
     expect(errorsOf(() => checkConfirmationCode(body))).toEqual({
       message: 'Kode tidak valid',
       errors: { code: 'Kode harus 6 angka' },
+    });
+  });
+});
+
+describe('checkEmailChange', () => {
+  // SCRUM-330: the new login email of an Admin, read the way Tambah Admin reads one.
+  it('reads the new email trimmed and lower-cased', () => {
+    expect(checkEmailChange({ email: '  Bimo.Baru@Tofly.ID ' })).toBe(
+      'bimo.baru@tofly.id',
+    );
+  });
+
+  it('keeps an email of exactly 254 characters', () => {
+    const longest = `${'a'.repeat(245)}@tofly.id`;
+    expect(longest).toHaveLength(254);
+
+    expect(checkEmailChange({ email: longest })).toBe(longest);
+  });
+
+  it.each([
+    ['no body', undefined, 'Email wajib diisi'],
+    ['no email', {}, 'Email wajib diisi'],
+    ['only spaces', { email: '   ' }, 'Email wajib diisi'],
+    ['a number', { email: 42 }, 'Email wajib diisi'],
+    ['no at sign', { email: 'bimo.tofly.id' }, 'Format email tidak valid'],
+    ['no domain', { email: 'bimo@' }, 'Format email tidak valid'],
+    ['a colon', { email: 'bi:mo@tofly.id' }, 'Format email tidak valid'],
+    [
+      '255 characters',
+      { email: `${'a'.repeat(246)}@tofly.id` },
+      'Format email tidak valid',
+    ],
+  ])('refuses %s, naming the email field', (_label, body, message) => {
+    expect(errorsOf(() => checkEmailChange(body))).toEqual({
+      message: 'Data admin tidak valid',
+      errors: { email: message },
     });
   });
 });

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { requestConfirmation, verifyConfirmation } from "@/lib/admin-users-api";
 import { AdminCodePrompt } from "./admin-code-prompt";
+import { sessionChallenge } from "./code-challenge";
 
 vi.mock("@/lib/admin-users-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/admin-users-api")>();
@@ -19,7 +20,13 @@ function code(): string {
 
 function renderPrompt() {
   const onConfirmed = vi.fn();
-  render(<AdminCodePrompt action="role_change" onConfirmed={onConfirmed} onCancel={vi.fn()} />);
+  render(
+    <AdminCodePrompt
+      challenge={sessionChallenge("role_change")}
+      onConfirmed={onConfirmed}
+      onCancel={vi.fn()}
+    />,
+  );
   return { onConfirmed };
 }
 
@@ -147,6 +154,36 @@ describe("the email-code prompt when something goes wrong", () => {
 
     expect(await screen.findByText("Kode tidak bisa diperiksa. Coba lagi.")).toBeInTheDocument();
     expect(code()).toBe("123456");
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+});
+
+describe("the email-code prompt in front of an email change", () => {
+  it("promises no window after the code, and shows a refusal in the backend's words", async () => {
+    const challenge = {
+      purpose: "Mengganti email login",
+      note: null,
+      request: vi.fn().mockResolvedValue({
+        kind: "sent",
+        message: "Kode dikirim ke email kamu.",
+        validMinutes: 10,
+      }),
+      verify: vi.fn().mockResolvedValue({
+        kind: "refused",
+        message: "Email admin sudah diubah. Mulai lagi.",
+      }),
+    };
+    const onConfirmed = vi.fn();
+    render(<AdminCodePrompt challenge={challenge} onConfirmed={onConfirmed} onCancel={vi.fn()} />);
+    await screen.findByLabelText("Digit 1 dari 6");
+
+    expect(screen.getByText(/Mengganti email login perlu kode dari email kamu/)).toBeInTheDocument();
+    expect(screen.queryByText(/tidak perlu kode selama/)).toBeNull();
+    await checkCode("482193");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Email admin sudah diubah. Mulai lagi.",
+    );
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 });
