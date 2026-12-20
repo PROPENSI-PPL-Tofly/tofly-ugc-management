@@ -8,7 +8,7 @@
 // The draft is validated here as well as in the form: the server is the authority, and a client
 // that skipped the form must hear the same words as one that did not.
 
-import { backendPost } from "./backend.server";
+import { backendDelete, backendPatch, backendPost, backendPut } from "./backend.server";
 import { isUuid } from "./creator-detail";
 import { toFinalizeReport, type FinalizeReport } from "./finalize-report";
 import {
@@ -20,6 +20,12 @@ import {
   type AdjustmentDraft,
   type AdjustmentErrors,
 } from "./invoice-adjustment";
+import {
+  lineCorrectionBody,
+  validateLineCorrection,
+  type LineCorrectionDraft,
+  type LineTarget,
+} from "./line-correction";
 import { currentRole } from "./session.server";
 
 /** What an invoice move comes to: done, or why it was refused. */
@@ -50,8 +56,9 @@ function readRefusal(status: number, body: Record<string, unknown>): ActionOutco
   return refuse(code, refusalMessage(code) ?? (said !== "" ? said : GENERIC_FAILURE));
 }
 
-async function move(path: string, body?: unknown): Promise<ActionOutcome> {
-  const response = await backendPost(path, body);
+/** Sends one move and reads its answer; `send` is the request, so every method shares the reading. */
+async function move(send: () => Promise<Response>): Promise<ActionOutcome> {
+  const response = await send();
 
   if (response.ok) return { ok: true };
 
@@ -108,10 +115,103 @@ export async function addInvoiceAdjustment(
     return refuse("INVALID", "Data penyesuaian tidak valid", fieldErrors);
   }
 
-  return move(`/invoices/${contractId}/adjustments`, {
-    amount: adjustmentAmount(draft),
-    reason: adjustmentReason(draft),
-  });
+  return move(() => backendPost(`/invoices/${contractId}/adjustments`, adjustmentBody(draft)));
+}
+
+/** What the API takes for an adjustment: the amount read as a number, the reason trimmed. */
+function adjustmentBody(draft: AdjustmentDraft) {
+  return { amount: adjustmentAmount(draft), reason: adjustmentReason(draft) };
+}
+
+/**
+ * One adjustment's path, or why there is none: the invoice's guards first, then an adjustment
+ * id the API would take, so neither id can climb out of its path into another route (OWASP A01).
+ */
+async function adjustmentPath(contractId: string, adjustmentId: string): Promise<string | ActionOutcome> {
+  const blocked = await allowed(contractId);
+  if (blocked) return blocked;
+  if (typeof adjustmentId !== "string" || !isUuid(adjustmentId)) {
+    return refuse("ADJUSTMENT_NOT_FOUND", REFUSAL_MESSAGES.ADJUSTMENT_NOT_FOUND);
+  }
+  return `/invoices/${contractId}/adjustments/${adjustmentId}`;
+}
+
+/**
+ * "Ubah" on one adjustment (PBI-32, 32.4): a new amount and reason under the same rules as adding
+ * one (AC 6), until the creator acknowledges: 32.2's PATCH /invoices/:contractId/adjustments/:id.
+ */
+export async function updateInvoiceAdjustment(
+  contractId: string,
+  adjustmentId: string,
+  draft: AdjustmentDraft,
+): Promise<ActionOutcome> {
+  const path = await adjustmentPath(contractId, adjustmentId);
+  if (typeof path !== "string") return path;
+
+  const fieldErrors = validateAdjustment(draft);
+  if (Object.keys(fieldErrors).length > 0) {
+    return refuse("INVALID", "Data penyesuaian tidak valid", fieldErrors);
+  }
+
+  return move(() => backendPatch(path, adjustmentBody(draft)));
+}
+
+/** "Hapus" on one adjustment (PBI-32, 32.4), once the admin confirmed it. */
+export async function deleteInvoiceAdjustment(contractId: string, adjustmentId: string): Promise<ActionOutcome> {
+  const path = await adjustmentPath(contractId, adjustmentId);
+  if (typeof path !== "string") return path;
+
+  return move(() => backendDelete(path));
+}
+
+/** The platforms a bonus line can be on, as 32.1's checkLinePlatform knows them. */
+const LINE_PLATFORMS: readonly string[] = ["instagram", "tiktok"];
+
+/**
+ * One line's path, or why there is none: the invoice's guards first, then a target 32.1 has a
+ * route for. The target comes from the browser, so a content id that is not a UUID, a platform
+ * the app does not have or a part without lines never reaches the URL (OWASP A01:2025).
+ */
+async function linePath(contractId: string, target: LineTarget): Promise<string | ActionOutcome> {
+  const blocked = await allowed(contractId);
+  if (blocked) return blocked;
+
+  const missing = refuse("INVOICE_LINE_NOT_FOUND", REFUSAL_MESSAGES.INVOICE_LINE_NOT_FOUND);
+  if (!isUuid(target.contentId)) return missing;
+  if (target.component === "penalty") return `/invoices/${contractId}/lines/penalty/${target.contentId}`;
+  if (target.component === "bonus" && LINE_PLATFORMS.includes(target.platform)) {
+    return `/invoices/${contractId}/lines/performance-bonus/${target.contentId}/${target.platform}`;
+  }
+  return missing;
+}
+
+/**
+ * "Ubah Nominal" on one penalty or bonus line of a Final invoice (PBI-32, 32.3): its new amount,
+ * 0 to take it out of the total, and why. Sent to 32.1, which keeps the system amount beside it.
+ */
+export async function correctInvoiceLine(
+  contractId: string,
+  target: LineTarget,
+  draft: LineCorrectionDraft,
+): Promise<ActionOutcome> {
+  const path = await linePath(contractId, target);
+  if (typeof path !== "string") return path;
+
+  // Checked here too: this action is a public endpoint, not only the form's (OWASP A06:2025).
+  const fieldErrors = validateLineCorrection(draft);
+  if (Object.keys(fieldErrors).length > 0) {
+    return refuse("INVALID", "Data koreksi tidak valid", fieldErrors);
+  }
+
+  return move(() => backendPut(path, lineCorrectionBody(draft)));
+}
+
+/** "Kembalikan ke Hitungan Sistem" (32.3): the line back at what Finalize froze, once confirmed. */
+export async function revertInvoiceLine(contractId: string, target: LineTarget): Promise<ActionOutcome> {
+  const path = await linePath(contractId, target);
+  if (typeof path !== "string") return path;
+
+  return move(() => backendDelete(path));
 }
 
 /**

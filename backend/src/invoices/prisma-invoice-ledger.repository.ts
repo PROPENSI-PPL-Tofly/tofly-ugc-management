@@ -2,8 +2,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
+  ADMIN_ACCOUNT_ROW_SELECT,
   LIFECYCLE_SELECT,
   LISTING_SELECT,
+  type AdminAccountRow,
   type InvoiceAdjustmentRow,
   type InvoiceLedgerRepository,
   type InvoiceLifecycleRow,
@@ -14,7 +16,7 @@ import { INVOICE_ADJUSTMENT_READ_SELECT } from './invoice-rows.js';
 /** The tables this repository reads, and only those; a test hands in a stub of just them. */
 export type InvoiceLedgerClient = Pick<
   PrismaService,
-  'invoices' | 'invoice_adjustments'
+  'invoices' | 'invoice_adjustments' | 'users'
 >;
 
 /** InvoiceLedgerRepository on Prisma: the only place the saved invoices and their adjustments are read. */
@@ -55,6 +57,13 @@ export class PrismaInvoiceLedgerRepository implements InvoiceLedgerRepository {
       where: { invoice_id: { in: invoiceIds } },
       select: { ...INVOICE_ADJUSTMENT_READ_SELECT, invoice_id: true },
       orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  adminAccountsOf(userIds: string[]): Promise<AdminAccountRow[]> {
+    return this.prisma.users.findMany({
+      where: { id: { in: userIds } },
+      select: ADMIN_ACCOUNT_ROW_SELECT,
     });
   }
 }

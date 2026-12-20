@@ -166,6 +166,7 @@ describe('the executive dashboard repository', () => {
         end_date: new Date('2026-12-31T00:00:00.000Z'),
         content_quota: 10,
         creators: { id: 'ana', first_name: 'Ana', middle_name: null, last_name: 'Pratama' },
+        contents: [],
       },
     ]);
     const repo = new PrismaExecutiveDashboardRepository(prisma as never);
@@ -184,4 +185,57 @@ describe('the executive dashboard repository', () => {
       { creatorId: 'ana', name: 'Ana Pratama', quota: 10, startDate: '2026-01-01', endDate: '2026-12-31' },
     ]);
   });
+  // Konten Terkirim reads against what the contract owes, as the Creator Database and the
+  // creator's own Dashboard count it: the Evergreen quota and every Specific on top, while a
+  // proposal still waiting for Admin owes nothing yet.
+  it("counts a contract's quota as what it owes: the Evergreen quota plus every accepted Specific", async () => {
+    const { prisma, contracts } = stub();
+    contracts.findMany.mockResolvedValue([
+      {
+        start_date: new Date('2026-09-01T00:00:00.000Z'),
+        end_date: new Date('2027-02-28T00:00:00.000Z'),
+        content_quota: 6,
+        creators: { id: 'dimas', first_name: 'Dimas', middle_name: null, last_name: 'Aji' },
+        contents: [
+          { type: 'evergreen', status: 'scheduled' },
+          { type: 'evergreen', status: 'link_submitted' },
+          { type: 'specific', status: 'scheduled' },
+          { type: 'specific', status: 'draft_review' },
+          { type: 'specific', status: 'pending' },
+        ],
+      },
+    ]);
+    const repo = new PrismaExecutiveDashboardRepository(prisma as never);
+
+    const [row] = await repo.creatorsWithContracts(FROM, TO);
+
+    expect(row.quota).toBe(8);
+    expect(contracts.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ contents: { select: { type: true, status: true } } }),
+      }),
+    );
+  });
+
+  it('keeps an Evergreen count above the quota, as the Creator Database does', async () => {
+    const { prisma, contracts } = stub();
+    contracts.findMany.mockResolvedValue([
+      {
+        start_date: new Date('2026-09-01T00:00:00.000Z'),
+        end_date: new Date('2027-02-28T00:00:00.000Z'),
+        content_quota: 1,
+        creators: { id: 'dimas', first_name: 'Dimas', middle_name: null, last_name: 'Aji' },
+        contents: [
+          { type: 'evergreen', status: 'scheduled' },
+          { type: 'evergreen', status: 'scheduled' },
+        ],
+      },
+    ]);
+    const repo = new PrismaExecutiveDashboardRepository(prisma as never);
+
+    const [row] = await repo.creatorsWithContracts(FROM, TO);
+
+    expect(row.quota).toBe(2);
+  });
+
 });

@@ -472,3 +472,71 @@ describe("the timeline", () => {
     expect(screen.getByText("Deadline 20 Nov 2026 → 25 Nov 2026")).toBeInTheDocument();
   });
 });
+
+// Pinned before the panel's modes become one state object: how the edit mode sits beside the
+// others. Each line here is how the panel behaves today.
+describe("the edit mode, as it behaves today", () => {
+  it("closes at once while the edit form holds a change: an unsaved edit is not guarded", async () => {
+    const onClose = vi.fn();
+    render(
+      <ContentDetailPanel
+        contentId={CONTENT}
+        role="admin"
+        onClose={onClose}
+        load={vi.fn().mockResolvedValue(scheduled())}
+        manage={{ update: vi.fn(), remove: vi.fn() }}
+      />,
+    );
+    const form = await startEdit();
+    fireEvent.change(within(form).getByRole("textbox", { name: "Nama Konten" }), {
+      target: { value: "Promo Ramadan" },
+    });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("takes Ubah and Hapus out of the header while the edit form is open", async () => {
+    open(scheduled());
+    await startEdit();
+
+    expect(screen.queryByRole("button", { name: "Ubah konten" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hapus konten" })).toBeNull();
+  });
+
+  // The API sends no edit window with a pending proposal today; the panel still decides by the
+  // note form alone, so this pins what it does if one ever comes.
+  it("takes Ubah and Hapus out of the header while a note form is open", async () => {
+    open(scheduled({ status: "pending", waitingOn: "admin" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Tolak" }));
+
+    expect(screen.queryByRole("button", { name: "Ubah konten" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Hapus konten" })).toBeNull();
+  });
+
+  // The API never sends an edit window beside a draft waiting on the admin; the panel still
+  // closes an open edit form on any 409, so this pins what it does if one ever comes.
+  it("closes the edit form when a decision taken beside it gets a 409", async () => {
+    const approve = vi.fn().mockRejectedValue(new DecisionError(409, "Draft ini sudah tidak menunggu keputusan"));
+    render(
+      <ContentDetailPanel
+        contentId={CONTENT}
+        role="admin"
+        onClose={vi.fn()}
+        load={vi.fn().mockResolvedValue(
+          scheduled({ status: "draft_review", waitingOn: "admin", latestSubmissionId: "22222222-2222-4222-8222-222222222222" }),
+        )}
+        ports={{ approve }}
+        manage={{ update: vi.fn(), remove: vi.fn() }}
+      />,
+    );
+    await startEdit();
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    expect(await screen.findByText("Draft ini sudah tidak menunggu keputusan")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Ubah konten" })).toBeNull());
+  });
+});

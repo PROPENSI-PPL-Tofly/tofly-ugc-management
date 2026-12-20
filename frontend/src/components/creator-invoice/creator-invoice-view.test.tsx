@@ -541,3 +541,60 @@ describe("CreatorInvoiceView for an invoice an early end cancelled", () => {
     expect(screen.queryByText(/Belum termasuk bonus performa/)).toBeNull();
   });
 });
+
+// SCRUM-334: Pembayaran says the contract was ended early and when it would have ended, never why.
+describe("CreatorInvoiceView for a contract ended early", () => {
+  it("says under the period that it ended early, and its original end", () => {
+    renderView({ endedEarly: true, originalEndDate: "2026-12-31" });
+
+    const summary = screen.getByRole("group", { name: "Ringkasan invoice" });
+    expect(within(summary).getByText("Berakhir lebih awal, semula 31 Des 2026")).toHaveClass("text-red-ink");
+  });
+
+  it("keeps the plain cancelled note, which names no reason", () => {
+    renderView({ status: "cancelled", endedEarly: true, originalEndDate: "2026-12-31" });
+
+    expect(screen.getByRole("group", { name: "Status invoice" })).toHaveTextContent(
+      "Kontrak diakhiri lebih awal dan invoice ini dibatalkan. Tidak ada yang dibayarkan.",
+    );
+  });
+
+  it("says nothing of the kind for a contract that runs its course", () => {
+    renderView();
+
+    expect(screen.queryByText(/Berakhir lebih awal/)).toBeNull();
+  });
+});
+
+// PBI-32 (32.4): the creator's Rincian says which lines an admin corrected and why (AC 10), and its
+// total is the one the API sends, so it moves with the correction (AC 9).
+describe("CreatorInvoiceView, a line an admin corrected", () => {
+  it("labels the corrected penalty line Disesuaikan Admin, with its reason", () => {
+    const base = aCreatorInvoice();
+    renderView({
+      status: "finalized",
+      penaltyAmount: 0,
+      totalAmount: 700000,
+      breakdown: {
+        ...base.breakdown,
+        penalty: {
+          lines: [
+            {
+              ...base.breakdown.penalty.lines[0],
+              amount: 0,
+              correction: { systemAmount: 150000, reason: "Telat karena server down", correctedAt: "2026-11-25T03:00:00Z" },
+            },
+          ],
+          total: 0,
+        },
+      },
+    });
+
+    fireEvent.click(within(part("Penalti")).getByRole("button", { name: /Penalti/ }));
+
+    const lines = within(part("Penalti")).getByRole("list");
+    expect(lines).toHaveTextContent("Disesuaikan Admin");
+    expect(lines).toHaveTextContent("Alasan: Telat karena server down");
+    expect(screen.getByRole("group", { name: "Total invoice" })).toHaveTextContent("Rp700.000");
+  });
+});

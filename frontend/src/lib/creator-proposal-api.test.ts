@@ -66,6 +66,17 @@ describe("submitProposal", () => {
     await expect(submitProposal(FIELDS)).resolves.toEqual({ ok: false, message: NOT_ACTIVE, errors: {} });
   });
 
+  // The cap on proposals waiting for Admin, in the app's own words, whatever the API's message.
+  it("says five proposals still wait for Admin when the API names that limit", async () => {
+    respond(409, { code: "PROPOSAL_LIMIT_REACHED", message: "internal detail" });
+
+    await expect(submitProposal(FIELDS)).resolves.toEqual({
+      ok: false,
+      message: "Masih ada 5 pengajuan yang menunggu Admin. Tunggu keputusannya atau batalkan salah satu.",
+      errors: {},
+    });
+  });
+
   it.each([400, 409, 500, 502])("asks to try again for a %i", async (status) => {
     respond(status, { message: "internal detail" });
 
@@ -80,6 +91,14 @@ describe("submitProposal", () => {
 
   it("asks to try again for a 422 whose body is not JSON", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("not json", { status: 422 }));
+
+    await expect(submitProposal(FIELDS)).resolves.toEqual({ ok: false, message: FAILED, errors: {} });
+  });
+});
+
+describe("submitProposal with an unreadable 409", () => {
+  it("says the proposal failed when the 409 carries no readable code", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("not json", { status: 409 }));
 
     await expect(submitProposal(FIELDS)).resolves.toEqual({ ok: false, message: FAILED, errors: {} });
   });

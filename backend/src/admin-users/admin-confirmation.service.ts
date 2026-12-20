@@ -26,6 +26,10 @@ import { generateLoginCode } from '../auth/email/login-code-generator.js';
 import type { LoginCodeHasher } from '../auth/email/login-code-hash.js';
 import { sameToken } from '../auth/google/callback.js';
 import type { EmailMessage, EmailSender } from '../email/email-sender.js';
+import {
+  reportDeliveryFailure,
+  reportSecurityEvent,
+} from '../monitoring/security-events.js';
 
 export const CONFIRMATION_WINDOW_MINUTES = 15;
 
@@ -155,6 +159,7 @@ export class AdminConfirmationService {
         const retryAfterMinutes = Math.ceil(
           (freesAt.getTime() - now.getTime()) / MINUTE_MS,
         );
+        reportSecurityEvent('admin_confirmation.rate_limited', { userId });
         throw new HttpException(
           {
             code: 'CONFIRMATION_LIMITED',
@@ -177,7 +182,8 @@ export class AdminConfirmationService {
 
     try {
       await this.sender.send(confirmationEmail(user.email, code));
-    } catch {
+    } catch (error) {
+      reportDeliveryFailure('admin_confirmation', error);
       // The email layer has logged the failure; a code nobody received must not stay live. It is
       // marked used, not deleted, so the request still counts toward five an hour, sent or not,
       // as a sign-in code's does.
@@ -229,7 +235,10 @@ export class AdminConfirmationService {
 
     if (!sameToken(row.code_hash, this.hash(subjectOf(userId), code))) {
       const left = attemptsLeft(taken[0].attempts);
-      if (left <= 0) throw expired();
+      if (left <= 0) {
+        reportSecurityEvent('admin_confirmation.locked_out', { userId });
+        throw expired();
+      }
       throw new UnprocessableEntityException({
         code: 'CONFIRMATION_WRONG',
         message: `Kode salah. Sisa ${left} percobaan.`,

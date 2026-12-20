@@ -7,6 +7,15 @@ import {
   AdminConfirmationService,
   CONFIRMATION_WINDOW_MINUTES,
 } from './admin-confirmation.service.js';
+import {
+  reportDeliveryFailure,
+  reportSecurityEvent,
+} from '../monitoring/security-events.js';
+
+vi.mock('../monitoring/security-events.js', () => ({
+  reportSecurityEvent: vi.fn(),
+  reportDeliveryFailure: vi.fn(),
+}));
 
 // SCRUM-246 (PBI-23): "Changing a role (including making someone Super Admin) and deactivating an
 // Admin first ask the Super Admin for an email code. One confirmation covers these actions for 15
@@ -338,5 +347,68 @@ describe('AdminConfirmationService.verify', () => {
     ).resolves.toMatchObject({
       status: 401,
     });
+  });
+});
+
+// What Sentry hears about these codes. A Super Admin code guards role changes and deactivation, so
+// a burst of requests or a code guessed to death is worth an alert (OWASP A09:2025, A07:2025).
+describe('AdminConfirmationService monitoring', () => {
+  // Other suites in this file call the services too, so start from no recorded calls.
+  beforeEach(() => vi.clearAllMocks());
+  const LIVE = {
+    id: 'code-1',
+    code_hash: HASH,
+    expires_at: minutes(5),
+    attempts: 0,
+    used_at: null,
+  };
+
+  it('reports a sixth request within the hour as rate limited', async () => {
+    const { codes, service } = setup({ recent: 5 });
+    codes.findFirst.mockResolvedValue({ created_at: minutes(-45) });
+
+    await refusal(service.request(USER));
+
+    expect(reportSecurityEvent).toHaveBeenCalledExactlyOnceWith(
+      'admin_confirmation.rate_limited',
+      { userId: USER },
+    );
+  });
+
+  it('reports a code that could not be emailed, with the error it failed on', async () => {
+    const { sender, service } = setup();
+    const failure = new Error('smtp down');
+    sender.send.mockRejectedValue(failure);
+
+    await refusal(service.request(USER));
+
+    expect(reportDeliveryFailure).toHaveBeenCalledExactlyOnceWith(
+      'admin_confirmation',
+      failure,
+    );
+  });
+
+  it('reports the fifth wrong try, which kills the code, as a lock-out', async () => {
+    const { prisma, service } = setup({ latest: { ...LIVE, attempts: 4 } });
+    prisma.$queryRaw.mockResolvedValue([{ attempts: 5 }]);
+
+    await refusal(service.verify(USER, SESSION, '000000'));
+
+    expect(reportSecurityEvent).toHaveBeenCalledExactlyOnceWith(
+      'admin_confirmation.locked_out',
+      { userId: USER },
+    );
+  });
+
+  it('stays quiet for a sent code, a right code and a wrong try with tries left', async () => {
+    const { prisma, service } = setup({ latest: LIVE });
+
+    await service.request(USER);
+    await service.verify(USER, SESSION, CODE);
+    prisma.$queryRaw.mockResolvedValue([{ attempts: 2 }]);
+    await refusal(service.verify(USER, SESSION, '000000'));
+
+    expect(reportSecurityEvent).not.toHaveBeenCalled();
+    expect(reportDeliveryFailure).not.toHaveBeenCalled();
   });
 });

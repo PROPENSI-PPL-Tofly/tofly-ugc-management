@@ -332,6 +332,15 @@ describe("MyTaskTable, a pending proposal", () => {
     expect(screen.getByRole("columnheader", { name: "Aksi" })).toBeInTheDocument();
   });
 
+  // Sonar S6843 on #270: the action cell holds a button, so no role is written over it, as the
+  // team settled on #232.
+  it("writes no role over the cell that holds the button", () => {
+    renderTable([proposal], { onCancelProposal: vi.fn() });
+
+    const button = screen.getByRole("button", { name: "Batalkan Pengajuan" });
+    expect(button.closest("td")).not.toHaveAttribute("role");
+  });
+
   it("adds no action column while no row has one", () => {
     renderTable([task()], { onCancelProposal: vi.fn() });
 

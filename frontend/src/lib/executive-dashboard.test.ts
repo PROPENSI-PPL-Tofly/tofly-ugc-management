@@ -433,3 +433,53 @@ describe("reshapeExecutiveAnswer", () => {
     expect(reshaped.period).toBeNull();
   });
 });
+
+describe("ordering Performa Creator by the rarer columns", () => {
+  const names = (sorted: readonly CreatorPerformance[]) => sorted.map(({ creatorName }) => creatorName);
+
+  it("sorts by the on-time rate, a creator with none last", () => {
+    const rows = [
+      row({ creatorName: "Ayu", onTimeRate: 50 }),
+      row({ creatorName: "Budi", onTimeRate: null }),
+      row({ creatorName: "Citra", onTimeRate: 90 }),
+    ];
+
+    expect(names(sortCreators(rows, "onTime", "desc"))).toEqual(["Citra", "Ayu", "Budi"]);
+  });
+
+  it("sorts by the cost per 1.000 views, and two creators with none by name", () => {
+    const rows = [
+      row({ creatorName: "Zaki", costPer1000Views: null }),
+      row({ creatorName: "Ayu", costPer1000Views: null }),
+      row({ creatorName: "Rangga", costPer1000Views: 12_000 }),
+    ];
+
+    expect(names(sortCreators(rows, "costPer1000", "asc"))).toEqual(["Rangga", "Ayu", "Zaki"]);
+  });
+});
+
+describe("reshapeExecutiveAnswer with a range it cannot read", () => {
+  it("names no period when a month of the range is not a date", () => {
+    const body = backendAnswer();
+    body.range = { from: "Oktober", to: "2026-11-30" };
+
+    expect(reshapeExecutiveAnswer(body).period).toBeNull();
+  });
+
+  it("hands on no KPI block when the cards are not a list", () => {
+    const body = backendAnswer();
+    body.kpis = { totalSpending: 1 };
+
+    expect(reshapeExecutiveAnswer(body).kpis).toBeUndefined();
+  });
+});
+
+describe("reshapeExecutiveAnswer with cards it does not know", () => {
+  it("skips a card that is not an object or names no KPI of the page", () => {
+    const body = backendAnswer();
+    const known = reshapeExecutiveAnswer(backendAnswer()).kpis;
+    body.kpis = [null, { key: "brandNewKpi", value: 1, previous: 0 }, ...(body.kpis as unknown[])];
+
+    expect(reshapeExecutiveAnswer(body).kpis).toEqual(known);
+  });
+});

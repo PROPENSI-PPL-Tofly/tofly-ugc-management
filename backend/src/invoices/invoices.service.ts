@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Paging } from '../creators/paging.js';
-import { adminLabel } from '../contents/content-event-actors.js';
+import { adminLabel, adminName } from '../contents/content-event-actors.js';
 import type { InvoiceConfirmationFields } from './dto/invoice-confirmation.dto.js';
 import type {
   InvoiceAdjustmentDto,
@@ -48,6 +48,11 @@ import {
   type PaymentProofReader,
 } from './payment-proof.service.js';
 import { rateChangeDto, type RateChangeDto } from './rate-change.js';
+import {
+  adjustmentChangeDto,
+  type AdjustmentChangeDto,
+} from './adjustment-change.js';
+import { correctionActorIds, withCorrectionNames } from './line-correction.js';
 import { RATE_FORMULA_SOURCE, type RateFormulaSource } from './rate-formula.js';
 
 /** What the Rate & Invoicing table needs: one page of invoices with their summary. */
@@ -99,10 +104,15 @@ interface SavedLifecycle extends SavedInvoice {
   confirmations: InvoiceConfirmationFields;
   finalizedBy: string | null;
   rateChanges: RateChangeDto[];
+  adjustmentChanges: AdjustmentChangeDto[];
+  version: number;
 }
 
 /** Where an invoice has nothing left to do: paid, or cancelled by an early end (PBI-37). */
-const SETTLED: ReadonlySet<InvoiceStatus> = new Set<InvoiceStatus>(['paid', 'cancelled']);
+const SETTLED: ReadonlySet<InvoiceStatus> = new Set<InvoiceStatus>([
+  'paid',
+  'cancelled',
+]);
 
 /** Neither of the creator's moves: no saved invoice, or one they have not moved yet. */
 const NO_CONFIRMATIONS: InvoiceConfirmationFields = {
@@ -147,8 +157,7 @@ function matches(
   return (
     endsInRange(contract, filters) &&
     (!filters.contract ||
-      invoiceContractStatus(contract, today) ===
-        filters.contract)
+      invoiceContractStatus(contract, today) === filters.contract)
   );
 }
 
@@ -305,6 +314,9 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
         invoiceStatus: statuses.get(contract.id)!,
         periodNumber: periodNumber(row, contract),
         rateChanges: lifecycle?.rateChanges ?? [],
+        adjustmentChanges: lifecycle?.adjustmentChanges ?? [],
+        // No saved row yet: nothing has changed what the invoice pays since it opened.
+        version: lifecycle?.version ?? 0,
         // A finalized invoice keeps the rules its saved totals were worked out with.
         formula: lifecycle?.snapshot
           ? (lifecycle.snapshot.formula ?? null)
@@ -404,19 +416,46 @@ export class InvoicesService implements InvoiceLister, InvoiceDetailReader {
   ): Promise<Map<string, SavedLifecycle>> {
     const persisted = await this.ledger.lifecycleOf(contractIds);
 
+    const snapshots = persisted.map((invoice) =>
+      savedSnapshot(invoice.snapshot),
+    );
+    const names = await this.correctionNames(snapshots);
     const result = new Map<string, SavedLifecycle>();
 
-    for (const invoice of persisted) {
+    for (const [index, invoice] of persisted.entries()) {
+      const snapshot = snapshots[index];
       result.set(invoice.contract_id, {
         adjustments: invoice.adjustments.map(namedAdjustmentDto),
-        snapshot: savedSnapshot(invoice.snapshot),
+        snapshot: snapshot && withCorrectionNames(snapshot, names),
         confirmations: confirmationsOf(invoice),
         finalizedBy: adminLabel(invoice.finalizer),
         rateChanges: invoice.rate_changes.map(rateChangeDto),
+        adjustmentChanges: invoice.adjustment_changes.map(adjustmentChangeDto),
+        version: invoice.version,
       });
     }
 
     return result;
+  }
+
+  /**
+   * Who corrected the frozen lines (PBI-32 AC 8), by name else email, read once for every
+   * snapshot; no query when no line was corrected.
+   */
+  private async correctionNames(
+    snapshots: readonly (InvoiceSnapshotDto | null)[],
+  ): Promise<Map<string, string>> {
+    const ids = [
+      ...new Set(
+        snapshots.flatMap((snapshot) =>
+          snapshot ? correctionActorIds(snapshot) : [],
+        ),
+      ),
+    ];
+    if (ids.length === 0) return new Map();
+
+    const admins = await this.ledger.adminAccountsOf(ids);
+    return new Map(admins.map((admin) => [admin.id, adminName(admin)]));
   }
 
   /** The id and snapshot of each requested contract's saved invoice, without its adjustments. */

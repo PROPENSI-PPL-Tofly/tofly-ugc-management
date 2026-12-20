@@ -196,8 +196,26 @@ describe("CreatorInvoices", () => {
       fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
 
       await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-      expect(acknowledgeInvoice).toHaveBeenCalledWith(FINALIZED.contractId);
+      expect(acknowledgeInvoice).toHaveBeenCalledWith(FINALIZED.contractId, undefined);
       expect(screen.getByText("Invoice sudah di-acknowledge.")).toBeInTheDocument();
+    });
+
+    // PBI-32 (32.4, AC 11): the page reads the invoice again once the admin changed it.
+    it("acknowledges the version on screen, and reads the invoices again when it changed meanwhile", async () => {
+      vi.mocked(acknowledgeInvoice).mockResolvedValueOnce({
+        ok: false,
+        code: "INVOICE_CHANGED",
+        message: "Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.",
+      });
+      render(<CreatorInvoices invoices={[{ ...FINALIZED, version: 7 }]} />);
+      const turn = screen.getByRole("region", { name: "Giliran kamu" });
+      fireEvent.click(within(turn).getByRole("button", { name: "Acknowledge Invoice" }));
+
+      fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Acknowledge" }));
+
+      expect(await screen.findByText("Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.")).toBeInTheDocument();
+      expect(acknowledgeInvoice).toHaveBeenCalledWith(FINALIZED.contractId, 7);
+      expect(refresh).toHaveBeenCalledOnce();
     });
 
     it("offers an earlier contract's move inside its Rincian too", () => {

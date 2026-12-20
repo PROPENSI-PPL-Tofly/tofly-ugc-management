@@ -213,14 +213,19 @@ describe('Creator proposals (e2e)', () => {
     });
 
     // OWASP Top 10:2025 A01: the owner and the status come from the session and the server.
-    it('ignores a creator, a contract and a status in the body', async () => {
+    it('refuses a creator, a contract and a status in the body, saving nothing', async () => {
+      const before = await count(dina.creatorId);
       const res = await dina.client
         .post('/me/contents/proposals')
         .send({ ...body(30, { name: 'Satu' }), creatorId: rani.creatorId, contractId: rani.contractIds[0], status: 'scheduled' })
-        .expect(201);
+        .expect(422);
 
-      const saved = await prisma.contents.findUniqueOrThrow({ where: { id: res.body.id } });
-      expect(saved).toMatchObject({ contract_id: dina.contractIds[0], status: 'pending' });
+      expect(res.body.errors).toEqual({
+        creatorId: 'Field ini tidak dapat dikirim',
+        contractId: 'Field ini tidak dapat dikirim',
+        status: 'Field ini tidak dapat dikirim',
+      });
+      expect(await count(dina.creatorId)).toBe(before);
     });
   });
 

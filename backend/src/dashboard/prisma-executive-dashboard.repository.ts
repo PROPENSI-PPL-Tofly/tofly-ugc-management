@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { creatorName, savedSnapshot } from '../invoices/invoice-rows.js';
+import { computeProgress } from '../creators/creator-metrics.js';
 import {
   FINALIZED_STATUSES,
   type DashboardContentRow,
@@ -18,6 +19,24 @@ type Client = Pick<
 const startOf = (day: string) => new Date(`${day}T00:00:00.000Z`);
 const endOf = (day: string) => new Date(`${day}T23:59:59.999Z`);
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+
+/**
+ * What a contract owes, by the Creator Database's rule (computeProgress): its Evergreen quota and
+ * every Specific on top; a proposal still waiting for Admin owes nothing. Only the count is read,
+ * so the dates and drafts computeProgress also takes are left neutral.
+ */
+function owed(quota: number, contents: { type: 'evergreen' | 'specific'; status: string }[]): number {
+  return computeProgress(
+    contents.map((content) => ({
+      deadline: new Date(0),
+      videoSubmittedAt: null,
+      isProposal: content.status === 'pending',
+      type: content.type,
+      submissionCount: 0,
+    })),
+    quota,
+  ).total;
+}
 
 /** A component amount is null while the formula had no data; the charts read that as zero. */
 const amount = (component: { amount: number | null } | null | undefined): number =>
@@ -117,13 +136,14 @@ export class PrismaExecutiveDashboardRepository implements ExecutiveDashboardRep
         creators: {
           select: { id: true, first_name: true, middle_name: true, last_name: true },
         },
+        contents: { select: { type: true, status: true } },
       },
     });
 
     return rows.map((row) => ({
       creatorId: row.creators.id,
       name: creatorName(row.creators),
-      quota: row.content_quota,
+      quota: owed(row.content_quota, row.contents),
       startDate: isoDay(row.start_date),
       endDate: isoDay(row.end_date),
     }));

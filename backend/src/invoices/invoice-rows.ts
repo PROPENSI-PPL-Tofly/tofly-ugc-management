@@ -51,6 +51,7 @@ export const INVOICE_SELECT = {
       start_date: true,
       end_date: true,
       original_end_date: true,
+      end_reason: true,
       content_quota: true,
       fixed_rate: true,
     },
@@ -96,8 +97,11 @@ type SelectedContractRow = SelectedCreatorRow['contracts'][number];
  * A contract as an invoice reads it. Only the lists read the early end (PBI-37), to show it; a
  * write such as Finalize calculates without it, so its row may leave the column out.
  */
-export type InvoiceContractRow = Omit<SelectedContractRow, 'original_end_date'> &
-  Partial<Pick<SelectedContractRow, 'original_end_date'>>;
+export type InvoiceContractRow = Omit<
+  SelectedContractRow,
+  'original_end_date' | 'end_reason'
+> &
+  Partial<Pick<SelectedContractRow, 'original_end_date' | 'end_reason'>>;
 
 export type InvoiceCreatorRow = Omit<SelectedCreatorRow, 'contracts'> & {
   contracts: InvoiceContractRow[];
@@ -219,8 +223,7 @@ export function listedContracts(
   const ended = row.contracts.filter(
     (contract) =>
       contract.id !== current.id &&
-      invoiceContractStatus(contract, today) ===
-        'expired',
+      invoiceContractStatus(contract, today) === 'expired',
   );
 
   return [current, ...ended];
@@ -233,9 +236,8 @@ export function periodNumber(
 ): number {
   return (
     1 +
-    row.contracts.filter(
-      (other) => other.start_date < contractRow.start_date,
-    ).length
+    row.contracts.filter((other) => other.start_date < contractRow.start_date)
+      .length
   );
 }
 
@@ -312,20 +314,52 @@ export function adjustedTotals(
   };
 }
 
-/** A frozen snapshot with one more adjustment: its list and its totals, nothing else. */
-export function withAdjustment<T extends AdjustableSnapshot>(
+/**
+ * A frozen snapshot whose adjustment list `change` rewrote: the list and the totals move, nothing
+ * else. What the adjustments added is taken out first, so the calculated part, line corrections
+ * included, stays exactly what it was.
+ */
+function withAdjustments<T extends AdjustableSnapshot>(
   snapshot: T,
-  adjustment: InvoiceAdjustmentDto,
+  change: (list: readonly InvoiceAdjustmentDto[]) => InvoiceAdjustmentDto[],
 ): T {
   const calculated = new Prisma.Decimal(snapshot.rawTotal).minus(
     sumAdjustments(snapshot.adjustments),
   );
-  const adjustments = [...snapshot.adjustments, adjustment];
+  const adjustments = change(snapshot.adjustments);
   return {
     ...snapshot,
     adjustments,
     ...adjustedTotals(calculated.toNumber(), sumAdjustments(adjustments)),
   };
+}
+
+/** A frozen snapshot with one more adjustment. */
+export function withAdjustment<T extends AdjustableSnapshot>(
+  snapshot: T,
+  adjustment: InvoiceAdjustmentDto,
+): T {
+  return withAdjustments(snapshot, (list) => [...list, adjustment]);
+}
+
+/** A frozen snapshot with one adjustment edited where it stands (PBI-32, 32.2). */
+export function withReplacedAdjustment<T extends AdjustableSnapshot>(
+  snapshot: T,
+  adjustment: InvoiceAdjustmentDto,
+): T {
+  return withAdjustments(snapshot, (list) =>
+    list.map((kept) => (kept.id === adjustment.id ? adjustment : kept)),
+  );
+}
+
+/** A frozen snapshot with one adjustment deleted (PBI-32, 32.2). */
+export function withoutAdjustment<T extends AdjustableSnapshot>(
+  snapshot: T,
+  adjustmentId: string,
+): T {
+  return withAdjustments(snapshot, (list) =>
+    list.filter((kept) => kept.id !== adjustmentId),
+  );
 }
 
 const SNAPSHOT_COMPONENTS = [
@@ -413,11 +447,11 @@ export function toInvoiceItem(
   const breakdown = snapshot
     ? null
     : calculateInvoice({
-      contract,
-      contents: contents.map(toInvoiceContent),
-      formula,
-      today,
-    });
+        contract,
+        contents: contents.map(toInvoiceContent),
+        formula,
+        today,
+      });
 
   const totals =
     snapshot ??
@@ -438,15 +472,20 @@ export function toInvoiceItem(
       endDate: calendarDay(contractRow.end_date),
       lastDay: contractLastDay(contract),
       period: periodNumber(row, contractRow),
-      ...(contractRow.original_end_date && { endedEarly: true }),
+      ...(contractRow.original_end_date && {
+        endedEarly: true,
+        originalEndDate: calendarDay(contractRow.original_end_date),
+      }),
+      ...(contractRow.original_end_date &&
+        contractRow.end_reason && { endReason: contractRow.end_reason }),
     },
     components: snapshot
       ? {
-        fixedRate: snapshot.fixedRate,
-        additionalContent: snapshot.additionalContent,
-        performanceBonus: snapshot.performanceBonus,
-        penalty: snapshot.penalty,
-      }
+          fixedRate: snapshot.fixedRate,
+          additionalContent: snapshot.additionalContent,
+          performanceBonus: snapshot.performanceBonus,
+          penalty: snapshot.penalty,
+        }
       : breakdown!.components,
     rawTotal: totals.rawTotal,
     total: totals.total,

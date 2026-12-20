@@ -8,6 +8,10 @@ import {
   type ContentStatus,
 } from '../contents/content-lifecycle.js';
 import type { link_data_state } from '@prisma/client';
+import type {
+  LineCorrection,
+  LineCorrectionEntry,
+} from './line-correction.js';
 import type { PerformanceMetric, RateFormula } from './rate-formula.js';
 
 export type SocialPlatform = 'instagram' | 'tiktok';
@@ -77,6 +81,13 @@ export interface InvoiceLine {
   amount: number;
   /** What the amount was worked out from, e.g. { daysLate: 5, chargedDays: 3 }; null when unknown. */
   basis: Record<string, number | string | null>;
+  /**
+   * PBI-32: on a frozen line an admin corrected, the system amount and the reason beside the
+   * corrected `amount`; absent on a line at the amount Finalize froze.
+   */
+  correction?: LineCorrection;
+  /** PBI-32: every correction and revert of this frozen line, oldest first; absent if none. */
+  corrections?: LineCorrectionEntry[];
 }
 
 export type ComponentStatus = 'calculated' | 'waiting_for_data';

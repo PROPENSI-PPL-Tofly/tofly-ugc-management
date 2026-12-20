@@ -158,7 +158,8 @@ export function MyTaskTable({
                 <PlatformIcons platforms={task.platforms} />
               </td>
               {withActions ? (
-                <td role="cell" className={`${CELL} text-right max-lg:empty:hidden max-lg:pt-2`}>
+                // It holds a button, so no role is written over it (Sonar S6843, as on #232).
+                <td className={`${CELL} text-right max-lg:empty:hidden max-lg:pt-2`}>
                   {cancellable(task) ? (
                     <Button
                       variant="danger-outline"

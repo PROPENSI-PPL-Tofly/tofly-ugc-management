@@ -3,8 +3,14 @@
 import { useState, type ReactNode } from "react";
 import { InvoiceParts } from "@/components/creator-invoice/invoice-parts";
 import { InvoiceTabs } from "@/components/creator-invoice/invoice-tabs";
-import { CancelledInvoiceNotice, InvoiceTracker } from "@/components/creator-invoice/invoice-tracker";
+import {
+  CancelledInvoiceNotice,
+  EarlyEndPeriodNote,
+  InvoiceTracker,
+} from "@/components/creator-invoice/invoice-tracker";
 import { Button } from "@/components/ui/button";
+import type { AdjustmentControls } from "./adjustment-lines";
+import type { LineControls } from "./breakdown-popup";
 import { InvoiceDocumentButtons } from "./invoice-pdf-button";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Modal } from "@/components/ui/modal";
@@ -16,6 +22,7 @@ import {
   adminTotalNote,
 } from "@/lib/admin-invoice-view";
 import { instantDay, invoiceActivity, invoiceSteps, totalAmountLabel } from "@/lib/creator-invoice";
+import { cancelledEarlyEndNote } from "@/lib/early-end-display";
 import { formatContractWindow, jakartaDay } from "@/lib/format";
 import { INVOICE_STATUS_LABELS, type InvoiceRow } from "@/lib/invoice";
 import type { InvoiceBreakdown } from "@/lib/invoice-breakdown";
@@ -46,6 +53,8 @@ export function InvoiceRincian({
   editor,
   upload,
   thread,
+  adjustmentControls,
+  lineControls,
   today = jakartaDay(),
 }: Readonly<{
   row: InvoiceRow;
@@ -62,6 +71,10 @@ export function InvoiceRincian({
   upload?: ReactNode;
   /** The invoice's comment thread, under its activity. */
   thread?: ReactNode;
+  /** Ubah and Hapus on each adjustment while the invoice can move (PBI-32, 32.4). */
+  adjustmentControls?: AdjustmentControls;
+  /** Ubah Nominal and Kembalikan ke Hitungan Sistem on each penalty and bonus line (PBI-32, 32.3). */
+  lineControls?: LineControls;
   /** The day the finalize hint is read against; Jakarta's, unless a test says otherwise. */
   today?: string;
 }>) {
@@ -98,6 +111,7 @@ export function InvoiceRincian({
           <p className="mt-0.5 text-xs text-muted">
             {`Periode ${view.periodNumber} · ${formatContractWindow(view.periodStart, view.periodEnd)}`}
           </p>
+          <EarlyEndPeriodNote originalEndDate={view.originalEndDate} />
           <p className="mt-3 flex items-center gap-1 text-xs text-muted">
             {label}
             {note === null ? null : <InfoTip text={note} label={`Tentang ${label}`} />}
@@ -106,7 +120,10 @@ export function InvoiceRincian({
         </div>
 
         {view.status === "cancelled" ? (
-          <CancelledInvoiceNotice label={INVOICE_STATUS_LABELS.cancelled} />
+          <CancelledInvoiceNotice
+            label={INVOICE_STATUS_LABELS.cancelled}
+            note={row.earlyEnd ? cancelledEarlyEndNote(row.earlyEnd.reason) : null}
+          />
         ) : (
           <InvoiceTracker steps={invoiceSteps(view)} />
         )}
@@ -126,7 +143,15 @@ export function InvoiceRincian({
           onSelect={setTab}
         >
           {tab === "rincian" ? (
-            <InvoiceParts invoice={view} onOpenContent={onOpenContent} totalName={label} proof={view.proof} />
+            <InvoiceParts
+              invoice={view}
+              onOpenContent={onOpenContent}
+              totalName={label}
+              proof={view.proof}
+              adjustmentControls={adjustmentControls}
+              lineControls={lineControls}
+              audience="admin"
+            />
           ) : (
             <div className="flex flex-col gap-4">
               {events.length === 0 ? (

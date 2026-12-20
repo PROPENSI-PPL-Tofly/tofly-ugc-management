@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { StatusDot } from "@/components/ui/pill";
+import { PHONE_TARGET } from "@/components/ui/touch-target";
 import { contentStatusDisplay } from "@/lib/content-labels";
 import { statusInTab } from "@/lib/content-plan";
 import {
@@ -47,10 +48,12 @@ const GROUP_BY_KEY = Object.fromEntries(
   CREATOR_CALENDAR_GROUPS.map((group) => [group.key, group]),
 ) as Record<CreatorCalendarGroup, CreatorCalendarGroupDef>;
 
-const CHIP =
-  "block w-full cursor-pointer truncate rounded-(--radius-control) border-none px-1.5 py-0.5 text-left text-[11.5px] font-semibold";
-const NAV =
-  "cursor-pointer rounded-(--radius-control) border border-rule bg-surface px-2 text-base leading-7 text-ink-2 hover:border-ink-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-rule";
+// On a phone a chip is only a dot, and seven days share the row: the press spans its whole day
+// (the cell's padding included) and is 44px tall, while the wash behind the dot is dropped, so
+// the press grows and the mark does not. The day grows to fit. As Task Saya's calendar (A3).
+const CHIP = `block w-full cursor-pointer truncate rounded-(--radius-control) border-none px-1.5 py-0.5 text-left text-[11.5px] font-semibold ${PHONE_TARGET} max-sm:-mx-1.5 max-sm:w-auto max-sm:bg-transparent`;
+// The month arrows: 44px tall and wide on a phone (H4).
+const NAV = `cursor-pointer rounded-(--radius-control) border border-rule bg-surface px-2 text-base leading-7 text-ink-2 hover:border-ink-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-rule ${PHONE_TARGET} max-sm:min-w-11`;
 const DAYS_PER_WEEK = WEEKDAYS.length;
 
 function sameMonth(a: CalendarMonth, b: CalendarMonth): boolean {

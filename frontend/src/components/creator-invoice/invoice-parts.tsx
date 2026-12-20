@@ -1,8 +1,8 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
-import { AdjustmentLines } from "@/components/invoicing/adjustment-lines";
-import { BreakdownLines } from "@/components/invoicing/breakdown-popup";
+import { AdjustmentLines, type AdjustmentControls } from "@/components/invoicing/adjustment-lines";
+import { BreakdownLines, type LineControls } from "@/components/invoicing/breakdown-popup";
 import {
   creatorNextStep,
   instantDay,
@@ -24,6 +24,7 @@ function Part({
   label = title,
   amount,
   tone = "",
+  expanded = false,
   children,
 }: Readonly<{
   title: string;
@@ -31,6 +32,8 @@ function Part({
   label?: ReactNode;
   amount: string;
   tone?: string;
+  /** Lines always shown, with nothing to fold: the parts an admin is correcting (PBI-32, 32.3). */
+  expanded?: boolean;
   /** The lines; none makes the row plain, with nothing to open. */
   children?: ReactNode;
 }>) {
@@ -39,7 +42,15 @@ function Part({
 
   return (
     <div role="group" aria-label={title} className="border-b border-rule">
-      {children ? (
+      {children && expanded ? (
+        <>
+          <div className={ROW}>
+            <span>{label}</span>
+            <span className={`${AMOUNT} ${tone}`}>{amount}</span>
+          </div>
+          <div className="flex flex-col gap-1.5 pb-2.5 pl-3">{children}</div>
+        </>
+      ) : children ? (
         <>
           <button
             type="button"
@@ -120,6 +131,9 @@ export function InvoiceParts({
   onOpenContent,
   totalName = totalLabel(invoice.status),
   proof,
+  adjustmentControls,
+  lineControls,
+  audience = "creator",
 }: Readonly<{
   invoice: CreatorInvoice;
   onOpenContent: (contentId: string) => void;
@@ -127,6 +141,12 @@ export function InvoiceParts({
   totalName?: string;
   /** The proof to show as a row; left out, the creator's page decides. */
   proof?: PaymentProof | null;
+  /** The admin's moves on each adjustment (PBI-32, 32.4); the creator's page gives none. */
+  adjustmentControls?: AdjustmentControls;
+  /** The admin's moves on each penalty and bonus line of a Final invoice (PBI-32, 32.3). */
+  lineControls?: LineControls;
+  /** Who reads the Rincian: the creator's page unless the admin's panel says otherwise. */
+  audience?: "admin" | "creator";
 }>) {
   const label = totalName;
   const total = totalAmountLabel(invoice);
@@ -141,6 +161,8 @@ export function InvoiceParts({
           // The bonus always opens: the creator can read the tiers before earning one.
           const opens = view.lines.length > 0 || kind === "bonus";
           const { amount, tone } = amountOf(kind, invoice);
+          // Penalti and Bonus Performa stay open with their moves while their lines can be corrected.
+          const correcting = lineControls !== undefined && (kind === "penalty" || kind === "bonus");
           return (
             <Part
               key={kind}
@@ -154,14 +176,21 @@ export function InvoiceParts({
               }
               amount={amount}
               tone={tone}
+              expanded={correcting}
             >
-              {opens ? <BreakdownLines kind={kind} breakdown={invoice.breakdown} onOpenContent={onOpenContent} /> : null}
+              {opens ? <BreakdownLines
+                  kind={kind}
+                  breakdown={invoice.breakdown}
+                  onOpenContent={onOpenContent}
+                  audience={audience}
+                  controls={correcting ? lineControls : undefined}
+                /> : null}
             </Part>
           );
         })}
 
         <Part title="Penyesuaian" amount={invoice.adjustments.length > 0 ? adjustmentLabel(adjusted) : DASH}>
-          {invoice.adjustments.length > 0 ? <AdjustmentLines adjustments={invoice.adjustments} /> : null}
+          {invoice.adjustments.length > 0 ? <AdjustmentLines adjustments={invoice.adjustments} controls={adjustmentControls} /> : null}
         </Part>
 
         <div

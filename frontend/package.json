@@ -12,6 +12,7 @@
     "bench": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/bench/format.bench.ts"
   },
   "dependencies": {
+    "@sentry/nextjs": "^11.16.0",
     "@tiptap/extensions": "3.32.0",
     "@tiptap/pm": "3.32.0",
     "@tiptap/react": "3.32.0",
@@ -23,6 +24,7 @@
     "recharts": "3.10.1"
   },
   "devDependencies": {
+    "@amiceli/vitest-cucumber": "^8.0.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^7.0.1",

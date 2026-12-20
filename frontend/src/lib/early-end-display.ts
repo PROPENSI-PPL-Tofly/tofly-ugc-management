@@ -46,6 +46,25 @@ export function earlyEndSentence(lastDay: string | null, earlyEnd: EarlyEnd): st
   return `Berakhir lebih awal pada ${formatDate(lastDay)}, semula ${formatDate(earlyEnd.originalEndDate)}.`;
 }
 
+/**
+ * The payment detail's line under the period (SCRUM-334), for the admin and the creator alike:
+ * "Berakhir lebih awal, semula 31 Des 2026". It names no reason, so the creator may read it.
+ */
+export function earlyEndPeriodNote(originalEndDate: string): string {
+  return `Berakhir lebih awal, semula ${formatDate(originalEndDate)}`;
+}
+
+/**
+ * Why an invoice an early end cancelled is not paid, for the admin alone (SCRUM-334): "Tidak
+ * dibayar karena kontrak diakhiri lebih awal (Fraud).". Null for a reason this app cannot name,
+ * where the plain cancelled note stands.
+ */
+export function cancelledEarlyEndNote(reason: EarlyEndReason | null): string | null {
+  return reason === null
+    ? null
+    : `Tidak dibayar karena kontrak diakhiri lebih awal (${EARLY_END_REASON_LABELS[reason]}).`;
+}
+
 /** The reason in the early-end form's words, or a dash when it cannot be named. */
 export function earlyEndReasonLabel(earlyEnd: EarlyEnd): string {
   return earlyEnd.reason === null ? EMPTY : EARLY_END_REASON_LABELS[earlyEnd.reason];

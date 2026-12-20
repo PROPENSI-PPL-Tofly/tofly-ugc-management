@@ -1,3 +1,5 @@
+import type { contract_end_reason } from '@prisma/client';
+import type { AdjustmentChangeDto } from '../adjustment-change.js';
 import type { FrozenPerformanceLinkDto } from '../frozen-links.js';
 import type {
   ComponentStatus,
@@ -34,6 +36,13 @@ export interface InvoiceContractDto {
   period: number;
   /** Only on a contract ended early (PBI-37), whose endDate is then its last day. */
   endedEarly?: true;
+  /** YYYY-MM-DD, the end the contract had before it was ended early; only with endedEarly. */
+  originalEndDate?: string;
+  /**
+   * Why it was ended early, only with endedEarly. The admin's alone: the creator's answer never
+   * carries it (PBI-37, OWASP A01).
+   */
+  endReason?: contract_end_reason;
 }
 
 export interface InvoiceAdjustmentDto {
@@ -114,6 +123,13 @@ export interface InvoiceView
   periodNumber: number;
   /** Every change of the fixed rate while the invoice ran, oldest first (PBI-16). */
   rateChanges: RateChangeDto[];
+  /** Every edit and delete of an adjustment, oldest first (PBI-32, AC 8). */
+  adjustmentChanges: AdjustmentChangeDto[];
+  /**
+   * Moves with every change to what the invoice pays; the creator's acknowledgement names the one
+   * they read (PBI-32, AC 11). 0 while no invoice row is saved.
+   */
+  version: number;
   /**
    * The current formula while the invoice is calculated live; once finalized, the one saved with
    * its snapshot, or null when that snapshot predates keeping it.

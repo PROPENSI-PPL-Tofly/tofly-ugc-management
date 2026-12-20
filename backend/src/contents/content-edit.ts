@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import type { content_status } from '@prisma/client';
 import { evergreenName, isCalendarDay } from '../creators/evergreen.js';
+import { reportDeadlineVerdict } from '../deadline-buffer/deadline-buffer-telemetry.js';
 import { DeadlineWindow } from '../deadline-buffer/deadline-window.js';
 import {
   invoiceState,
@@ -225,11 +226,14 @@ function deadlineProblem(
   content: EditableContent,
   rules: SchedulingRules,
 ): string | undefined {
-  return DeadlineWindow.of({
+  const window = DeadlineWindow.of({
     contractStart: isoDay(content.contracts.start_date),
     contractEnd: isoDay(content.contracts.end_date),
     ...rules,
-  }).problem(deadline);
+  });
+  // Monitoring counts which line a refused deadline crossed, never the day (SCRUM-298).
+  reportDeadlineVerdict(window.verdict(deadline));
+  return window.problem(deadline);
 }
 
 /** `Evg_<sequence>_…`: the sequence an Evergreen name was given, or null for any other name. */

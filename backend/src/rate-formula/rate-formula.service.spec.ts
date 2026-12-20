@@ -128,6 +128,17 @@ describe('RateFormulaService', () => {
       });
     });
 
+    // rate_formula holds one row, keyed by id = true; any other key would read a row that is not it.
+    it('reads the one formula row by its fixed key', async () => {
+      const client = saved();
+
+      await new RateFormulaService(client satisfies RateFormulaClient).read();
+
+      expect(client.rate_formula.findUnique).toHaveBeenCalledWith({
+        where: { id: true },
+      });
+    });
+
     it('answers the day cap as null for a formula saved before it existed, never as 0', async () => {
       const client = fakeClient(
         { ...FORMULA_ROW, max_penalty_days: null },

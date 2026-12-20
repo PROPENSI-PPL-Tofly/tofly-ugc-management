@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { ADMIN_ACCOUNT_SELECT } from '../contents/content-event-actors.js';
 import { INVOICE_ADJUSTMENT_READ_SELECT } from './invoice-rows.js';
+import { ADJUSTMENT_CHANGES } from './adjustment-change.js';
 import { RATE_CHANGES } from './rate-change.js';
 
 /** A saved invoice with what its view shows: adjustments, who finalized it and the rate changes. */
@@ -15,6 +16,8 @@ export const LIFECYCLE_SELECT = {
     orderBy: [{ created_at: 'asc' }, { id: 'asc' }],
   },
   rate_changes: RATE_CHANGES,
+  adjustment_changes: ADJUSTMENT_CHANGES,
+  version: true,
 } satisfies Prisma.invoicesSelect;
 
 /** The columns of a saved invoice the listing reads before paging, adjustments left out. */
@@ -28,6 +31,16 @@ export const LISTING_SELECT = {
 
 export type InvoiceLifecycleRow = Prisma.invoicesGetPayload<{
   select: typeof LIFECYCLE_SELECT;
+}>;
+
+/** The account columns that name an admin, with the id that keys them. */
+export const ADMIN_ACCOUNT_ROW_SELECT = {
+  id: true,
+  ...ADMIN_ACCOUNT_SELECT,
+} satisfies Prisma.usersSelect;
+
+export type AdminAccountRow = Prisma.usersGetPayload<{
+  select: typeof ADMIN_ACCOUNT_ROW_SELECT;
 }>;
 
 export type InvoiceListingRow = Prisma.invoicesGetPayload<{
@@ -55,6 +68,8 @@ export interface InvoiceLedgerRepository {
   ): Promise<Map<string, Prisma.Decimal | null>>;
   /** The adjustment rows of every requested invoice, oldest first. */
   adjustmentsOf(invoiceIds: string[]): Promise<InvoiceAdjustmentRow[]>;
+  /** The admins behind corrected lines, by id, with the columns that name them. */
+  adminAccountsOf(userIds: string[]): Promise<AdminAccountRow[]>;
 }
 
 /** Nest injection token for InvoiceLedgerRepository, since an interface does not exist at runtime. */

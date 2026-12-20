@@ -1,0 +1,84 @@
+name: Perf (k6)
+
+# k6 performance suite for the dashboards, bulk export and calendar burst. See perf/README.md
+# and docs/perf/k6-load-testing.md.
+#
+# Two jobs on purpose:
+#
+#   pure-tests  runs on every PR touching perf/ or the endpoints it covers: the pure planning,
+#               validation and reporting layer plus its end-to-end stub test. No target needed,
+#               no secret, always green or the PR is not done. This is the layer that decides
+#               whether a run is *correct*, so it is gated like any other test.
+#
+#   k6          runs a real profile against a live backend. It needs a target and a session
+#               (PERF_BASE_URL, K6_ADMIN_COOKIE) and is dispatched or scheduled, never on every
+#               push — load testing a shared environment is a deliberate act with a window.
+#
+# It replaces nothing and weakens no existing gate: it is separate from backend/frontend CI.
+
+on:
+  pull_request:
+    branches: [staging, main]
+    paths:
+      - "perf/**"
+      - "backend/src/dashboard/**"
+      - "backend/src/invoices/**"
+      - "backend/src/contents/**"
+      - ".github/workflows/perf.yml"
+  schedule:
+    # Mondays 03:00 WIB.
+    - cron: "0 20 * * 0"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "k6 profile to run"
+        type: choice
+        options: [smoke, load, stress, spike, soak, resilience, bdd]
+        default: smoke
+      enforce_perf:
+        description: "Enforce p95 budgets (needs a calibrated BUDGET_ENV)"
+        type: boolean
+        default: false
+
+jobs:
+  pure-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit and end-to-end tests of the pure layer
+        working-directory: perf
+        run: npm test
+
+  k6:
+    # Only when a target is configured and the run was asked for (dispatch) or scheduled.
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    needs: pure-tests
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: ${{ vars.PERF_BASE_URL }}
+      K6_ADMIN_COOKIE: ${{ secrets.K6_ADMIN_COOKIE }}
+      BUDGET_ENV: github-actions
+      ENFORCE_PERF: ${{ github.event.inputs.enforce_perf == 'true' && 'true' || 'false' }}
+      REPORT_LABEL: ${{ github.event.inputs.profile || 'smoke' }}
+      GIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install k6
+        uses: grafana/k6-action@v0.3.1
+        with:
+          filename: perf/scenarios/${{ github.event.inputs.profile || 'smoke' }}.js
+          flags: --out json=perf/results/k6.json
+        continue-on-error: true
+      - name: Upload run output
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: perf-${{ github.event.inputs.profile || 'smoke' }}
+          path: perf/results/
+          if-no-files-found: ignore

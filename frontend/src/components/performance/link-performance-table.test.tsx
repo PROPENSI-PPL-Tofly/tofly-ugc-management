@@ -153,4 +153,31 @@ describe("LinkPerformanceTable", () => {
 
     expect(screen.queryByRole("button", { name: "Sinkronkan" })).not.toBeInTheDocument();
   });
+
+  it("opens the row's content from a press anywhere on it, but not when the press ends a selection", () => {
+    const onRowClick = vi.fn();
+    render(<LinkPerformanceTable rows={[row()]} showCreator onRowClick={onRowClick} />);
+    const tableRow = screen.getAllByRole("row")[1];
+
+    fireEvent.click(tableRow);
+    expect(onRowClick).toHaveBeenCalledOnce();
+
+    const selection = vi
+      .spyOn(window, "getSelection")
+      .mockReturnValue({ toString: () => "Rangga" } as unknown as Selection);
+    fireEvent.click(tableRow);
+    expect(onRowClick).toHaveBeenCalledOnce();
+    selection.mockRestore();
+  });
+
+  // The creator's name goes to their page; the row must not open the content on the same press.
+  it("keeps a press on the creator's link from opening the row", () => {
+    const onRowClick = vi.fn();
+    render(<LinkPerformanceTable rows={[row()]} showCreator onRowClick={onRowClick} />);
+
+    fireEvent.click(screen.getByRole("link", { name: "Rangga Pratama" }));
+
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
 });
+

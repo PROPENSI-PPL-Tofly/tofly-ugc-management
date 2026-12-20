@@ -20,7 +20,7 @@ const MOVES: Record<
     message: string;
     confirm: string;
     done: string;
-    send: (contractId: string) => Promise<CreatorMoveOutcome>;
+    send: (contractId: string, version?: number) => Promise<CreatorMoveOutcome>;
   }
 > = {
   acknowledge: {
@@ -37,7 +37,8 @@ const MOVES: Record<
     message: "Status jadi Paid dan tidak bisa dibatalkan.",
     confirm: "Konfirmasi",
     done: "Pembayaran dikonfirmasi diterima.",
-    send: confirmInvoicePayment,
+    // Only the acknowledgement checks the version (AC 11); a payment is confirmed as it stands.
+    send: (contractId) => confirmInvoicePayment(contractId),
   },
 };
 
@@ -51,12 +52,21 @@ const MOVES: Record<
 export function InvoiceMove({
   action,
   contractId,
+  version,
   onDone,
+  onStale,
 }: Readonly<{
   action: CreatorInvoiceAction;
   contractId: string;
+  /** The version of the invoice on screen, acknowledged as it is (PBI-32, 32.4). */
+  version?: number;
   /** The move was accepted, with what to tell the creator. */
   onDone: (message: string) => void;
+  /**
+   * An admin changed the invoice after it was opened (AC 11): the question stays open with why,
+   * and the page reads the invoice again, so the next press acknowledges what is on screen.
+   */
+  onStale?: () => void;
 }>) {
   const move = MOVES[action];
   const [asking, setAsking] = useState(false);
@@ -70,10 +80,13 @@ export function InvoiceMove({
 
   function send() {
     return run(
-      () => move.send(contractId),
+      () => move.send(contractId, version),
       () => {
         close();
         onDone(move.done);
+      },
+      (refusal) => {
+        if (refusal.code === "INVOICE_CHANGED") onStale?.();
       },
     );
   }

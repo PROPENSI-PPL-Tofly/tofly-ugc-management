@@ -200,6 +200,14 @@ describe("CreatorFilters", () => {
     expect(replace).toHaveBeenLastCalledWith("/admin/creators?contractStatus=active", { scroll: false });
   });
 
+  it("clears only the contract status from its chip", () => {
+    renderFilters({ productivity: "risk", contractStatus: "active" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Hapus filter Status kontrak: Aktif" }));
+
+    expect(replace).toHaveBeenLastCalledWith("/admin/creators?productivity=risk", { scroll: false });
+  });
+
   // Back/forward changes q in the URL without any typing; the box has to follow it.
   it("follows a search the URL changed on its own", () => {
     searchParams = new URLSearchParams({ q: "rangga" });

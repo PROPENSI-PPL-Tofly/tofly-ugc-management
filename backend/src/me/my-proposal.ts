@@ -24,7 +24,11 @@ export interface NewProposal {
   notes: string | null;
 }
 
-type ProposalErrors = Partial<Record<keyof NewProposal, string>>;
+/** What the form may send; anything else is refused by name. */
+const PROPOSAL_FIELDS: ReadonlySet<string> = new Set(['name', 'brief', 'deadline', 'notes']);
+
+/** Per field, including any field the form does not have. */
+type ProposalErrors = Partial<Record<keyof NewProposal, string>> & Record<string, string>;
 
 function refused(errors: ProposalErrors): UnprocessableEntityException {
   return new UnprocessableEntityException({
@@ -84,6 +88,12 @@ export function checkNewProposal(input: unknown): NewProposal {
     } else {
       notes = text === '' ? null : text;
     }
+  }
+
+  // The owner, the contract and the status come from the session and the server; a body that
+  // names them is refused rather than quietly trimmed, as every invoice body is (OWASP A08).
+  for (const key of Object.keys(body)) {
+    if (!PROPOSAL_FIELDS.has(key)) errors[key] = 'Field ini tidak dapat dikirim';
   }
 
   if (Object.keys(errors).length > 0) {

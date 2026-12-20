@@ -14,6 +14,8 @@ import {
   toInvoiceContent,
   toInvoiceContract,
   toInvoiceItem,
+  withReplacedAdjustment,
+  withoutAdjustment,
   type InvoiceContentRow,
   type InvoiceContractRow,
   type InvoiceCreatorRow,
@@ -70,6 +72,7 @@ function contractRow(
     content_quota: 11,
     fixed_rate: new Prisma.Decimal('5500000'),
     original_end_date: null,
+    end_reason: null,
     ...overrides,
   };
 }
@@ -313,6 +316,42 @@ describe('toInvoiceItem', () => {
 
     expect(early.contract.endedEarly).toBe(true);
     expect(agreed.contract).not.toHaveProperty('endedEarly');
+  });
+
+  // PBI-37 improvement (SCRUM-334): the payment detail says when the contract would have ended
+  // and, for the admin, why it was ended early.
+  it('names the end a contract had before it was ended early, and why', () => {
+    const ended = contractRow({
+      end_date: day(5),
+      original_end_date: day(60),
+      end_reason: 'fraud',
+    });
+
+    const item = toInvoiceItem(creatorRow({ contracts: [ended] }), ended, [], FORMULA, TODAY);
+
+    expect(item.contract).toMatchObject({
+      endDate: day(5).toISOString().slice(0, 10),
+      originalEndDate: day(60).toISOString().slice(0, 10),
+      endReason: 'fraud',
+    });
+  });
+
+  it('names no original end and no reason on a contract that runs its course', () => {
+    const item = toInvoiceItem(creatorRow(), contractRow(), [], FORMULA, TODAY);
+
+    expect(item.contract).not.toHaveProperty('originalEndDate');
+    expect(item.contract).not.toHaveProperty('endReason');
+  });
+
+  // A write such as Finalize reads the contract without the early-end columns.
+  it('names no reason where the row carries none', () => {
+    const ended = contractRow({ end_date: day(5), original_end_date: day(60) });
+    delete (ended as Partial<InvoiceContractRow>).end_reason;
+
+    const item = toInvoiceItem(creatorRow({ contracts: [ended] }), ended, [], FORMULA, TODAY);
+
+    expect(item.contract.originalEndDate).toBe(day(60).toISOString().slice(0, 10));
+    expect(item.contract).not.toHaveProperty('endReason');
   });
 
   it('marks a contract that has not started as upcoming, with no fixed rate earned yet', () => {
@@ -585,6 +624,7 @@ describe('the columns an invoice is read from', () => {
           start_date: true,
           end_date: true,
           original_end_date: true,
+          end_reason: true,
           content_quota: true,
           fixed_rate: true,
         },
@@ -812,5 +852,87 @@ describe('namedAdjustmentDto', () => {
   it('leaves the name out of what Finalize and a frozen adjustment store', () => {
     expect(INVOICE_ADJUSTMENT_SELECT).not.toHaveProperty('users');
     expect(adjustmentDto(saved)).not.toHaveProperty('actorName');
+  });
+});
+
+// PBI-32 (32.2): an adjustment edited or deleted on a Final invoice moves its frozen list and its
+// totals the same way adding one does, and nothing else in the snapshot.
+describe('changing an adjustment in a frozen snapshot', () => {
+  const kept = {
+    id: 'adj-1',
+    amount: 200_000,
+    reason: 'Bonus event',
+    actorId: 'admin-1',
+    createdAt: '2026-09-10T02:00:00.000Z',
+  };
+  const other = { ...kept, id: 'adj-2', amount: -50_000, reason: 'Telat' };
+  // 1.000.000 calculated, + 200.000 - 50.000 adjusted.
+  const snapshot = {
+    adjustments: [kept, other],
+    rawTotal: 1_150_000,
+    total: 1_150_000,
+    floored: false,
+    finalizedTotal: 1_150_000,
+    penalty: { amount: 0 },
+  };
+
+  it('replaces the adjustment in place and moves the totals by the difference', () => {
+    const edited = { ...kept, amount: 150_000, reason: 'Bonus event dikoreksi' };
+
+    expect(withReplacedAdjustment(snapshot, edited)).toEqual({
+      ...snapshot,
+      adjustments: [edited, other],
+      rawTotal: 1_100_000,
+      total: 1_100_000,
+      floored: false,
+    });
+  });
+
+  it('removes the adjustment and takes its amount out of the totals', () => {
+    expect(withoutAdjustment(snapshot, 'adj-1')).toEqual({
+      ...snapshot,
+      adjustments: [other],
+      rawTotal: 950_000,
+      total: 950_000,
+      floored: false,
+    });
+  });
+
+  it('floors the total at zero when an edit takes it below, keeping the raw total', () => {
+    const edited = { ...other, amount: -2_000_000 };
+
+    expect(withReplacedAdjustment(snapshot, edited)).toMatchObject({
+      rawTotal: -800_000,
+      total: 0,
+      floored: true,
+    });
+  });
+
+  it('adds decimals without float drift', () => {
+    const cents = { ...snapshot, adjustments: [{ ...kept, amount: 0.1 }], rawTotal: 1_000_000.1 };
+
+    expect(withReplacedAdjustment(cents, { ...kept, amount: 0.2 }).rawTotal).toBe(1_000_000.2);
+  });
+
+  // The frozen Finalize total and every other part stay what Finalize froze.
+  it('leaves the total from Finalize and the components alone', () => {
+    const result = withoutAdjustment(snapshot, 'adj-2');
+
+    expect(result.finalizedTotal).toBe(1_150_000);
+    expect(result.penalty).toBe(snapshot.penalty);
+  });
+
+  it('never changes the snapshot it was given', () => {
+    const before = structuredClone(snapshot);
+
+    withReplacedAdjustment(snapshot, { ...kept, amount: 1 });
+    withoutAdjustment(snapshot, 'adj-1');
+
+    expect(snapshot).toEqual(before);
+  });
+
+  it('leaves the snapshot as it was for an adjustment it does not hold', () => {
+    expect(withoutAdjustment(snapshot, 'adj-9')).toEqual(snapshot);
+    expect(withReplacedAdjustment(snapshot, { ...kept, id: 'adj-9' })).toEqual(snapshot);
   });
 });

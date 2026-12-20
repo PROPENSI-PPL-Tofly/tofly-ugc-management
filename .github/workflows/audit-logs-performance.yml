@@ -1,0 +1,197 @@
+name: Audit Logs Performance (k6)
+
+# Grafana k6 load test of "Log Aktivitas" (GET /audit-logs, GET /audit-logs/filter-options) under
+# concurrent Super Admin use. See docs/perf/audit-logs-load-testing.md.
+#
+# Separate from Backend CI on purpose: it neither replaces nor weakens any check there. Everything
+# runs on the runner against a throwaway Postgres service: no deployed environment, no secret, no
+# production data. The audit log is append-only, so the database is simply discarded with the runner.
+#
+#   pull_request -> profile `pr` (5 VUs, ~1.5 min) on 20k rows: a wrong response body or any HTTP
+#                   error fails the check; latency is reported, not enforced (no runner baseline yet).
+#   schedule     -> profile `full` (ramp to 30 VUs, ~5.5 min) on 100k rows, report-only latency.
+#                   GitHub runs schedules from the default branch only, so it starts once this file
+#                   reaches main.
+#   dispatch     -> any profile and size; latency enforcement only if budgets exist for the runner.
+
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - "backend/src/audit-logs/**"
+      - "backend/src/audit/**"
+      - "backend/src/auth/**"
+      - "backend/src/prisma/**"
+      - "backend/prisma/**"
+      - "backend/performance/**"
+      - "backend/package-lock.json"
+      - ".github/workflows/audit-logs-performance.yml"
+  schedule:
+    # Mondays 03:00 WIB.
+    - cron: "0 20 * * 0"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "k6 load profile"
+        type: choice
+        options: [pr, full]
+        default: full
+      rows:
+        description: "Synthetic audit_logs rows"
+        type: choice
+        options: ["20000", "100000", "500000", "1000000"]
+        default: "100000"
+      enforce_perf:
+        description: "Enforce p95 latency budgets (needs github-actions budgets in latency-budgets.json)"
+        type: boolean
+        default: false
+
+jobs:
+  k6:
+    name: k6 load test (Log Aktivitas)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: audit-logs-perf-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    services:
+      postgres:
+        # The same major as Cloud SQL, compose.yaml and Backend CI. The database name is the one
+        # performance/seed-audit-logs.sql and create-load-test-sessions.mjs insist on.
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tofly_perf
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      K6_VERSION: "2.4.0"
+      MIGRATOR_DB_URL: postgresql://postgres:postgres@localhost:5432/tofly_perf
+      # The app's own role, as in Backend CI; a fixed pool so runs compare.
+      APP_DB_URL: postgresql://tofly_app:tofly_app@localhost:5432/tofly_perf?connection_limit=5
+      DB_POOL: "5"
+      CREATORS: "2000"
+      # Inputs travel as env, never spliced into scripts.
+      PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || (github.event_name == 'schedule' && 'full' || 'pr') }}
+      ROWS: ${{ github.event_name == 'workflow_dispatch' && inputs.rows || (github.event_name == 'schedule' && '100000' || '20000') }}
+      ENFORCE_PERF: ${{ github.event_name == 'workflow_dispatch' && inputs.enforce_perf && 'true' || 'false' }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # Before the database step, so npx prisma resolves the lockfile's CLI, not the newest one.
+      - run: npm ci
+      - run: npx prisma generate
+
+      # The same SQL, tool and order as Backend CI's "Prepare the CI database".
+      - name: Prepare the disposable database
+        run: |
+          psql "$MIGRATOR_DB_URL" -X -q -v ON_ERROR_STOP=1 -f prisma/ops/bootstrap-roles.sql
+          psql "$MIGRATOR_DB_URL" -X -q -v ON_ERROR_STOP=1 \
+            -c "create role tofly_app login password 'tofly_app'" \
+            -c "grant anon, authenticated to tofly_app"
+          DATABASE_URL="$MIGRATOR_DB_URL" DIRECT_URL="$MIGRATOR_DB_URL" npx prisma migrate deploy
+          psql "$MIGRATOR_DB_URL" -X -q -v ON_ERROR_STOP=1 -v app_role=tofly_app \
+            -f prisma/ops/hand-off-ownership.sql
+
+      - name: Seed synthetic audit logs
+        run: |
+          psql "$MIGRATOR_DB_URL" -X -q -v ON_ERROR_STOP=1 -v rows="$ROWS" -v creators="$CREATORS" \
+            -f performance/seed-audit-logs.sql
+
+      - run: npm run build
+
+      # DEV_AUTH_ENABLED is pinned off: every k6 request must pass the session lookup, the whitelist
+      # and SuperAdminGuard, and k6's setup() fails the run if a request without a session gets in.
+      - name: Start the backend
+        env:
+          DEV_AUTH_ENABLED: "false"
+          NODE_ENV: test
+          PORT: "3101"
+        run: |
+          mkdir -p "$RUNNER_TEMP/storage"
+          DATABASE_URL="$APP_DB_URL" DIRECT_URL="$APP_DB_URL" LOCAL_STORAGE_DIR="$RUNNER_TEMP/storage" \
+            nohup node dist/main.js > "$RUNNER_TEMP/backend.log" 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3101/health > /dev/null 2>&1; then
+              echo "healthy after ${i}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the backend never became healthy"
+          tail -n 60 "$RUNNER_TEMP/backend.log"
+          exit 1
+
+      # Real sessions from AppSessionService.start(), one per VU. The file lives under RUNNER_TEMP,
+      # outside the checkout and outside every uploaded path, and is deleted at the end.
+      - name: Create Super Admin sessions
+        env:
+          DEV_AUTH_ENABLED: "false"
+          NODE_ENV: test
+        run: |
+          DATABASE_URL="$APP_DB_URL" DIRECT_URL="$APP_DB_URL" SESSION_COUNT=30 \
+            SESSIONS_FILE="$RUNNER_TEMP/k6-secrets/k6-sessions.json" \
+            node performance/create-load-test-sessions.mjs
+
+      # The pinned release, checked against its published checksums before it runs.
+      - name: Install k6
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/grafana/k6/releases/download/v${K6_VERSION}"
+          curl -sSfLO "$base/k6-v${K6_VERSION}-linux-amd64.tar.gz"
+          curl -sSfLO "$base/k6-v${K6_VERSION}-checksums.txt"
+          grep " k6-v${K6_VERSION}-linux-amd64.tar.gz\$" "k6-v${K6_VERSION}-checksums.txt" | sha256sum -c -
+          tar -xzf "k6-v${K6_VERSION}-linux-amd64.tar.gz"
+          echo "$RUNNER_TEMP/k6-v${K6_VERSION}-linux-amd64" >> "$GITHUB_PATH"
+
+      - name: Run k6
+        run: |
+          k6 version
+          mkdir -p "$RUNNER_TEMP/k6-report"
+          k6 run --quiet \
+            -e BASE_URL=http://127.0.0.1:3101 \
+            -e SESSIONS_FILE="$RUNNER_TEMP/k6-secrets/k6-sessions.json" \
+            -e SEED_ROWS="$ROWS" -e SEED_CREATORS="$CREATORS" \
+            -e PROFILE="$PROFILE" -e ENFORCE_PERF="$ENFORCE_PERF" -e BUDGET_ENV=github-actions \
+            -e REPORT_DIR="$RUNNER_TEMP/k6-report" -e REPORT_LABEL="${PROFILE}-${ROWS}" \
+            -e K6_VERSION="$K6_VERSION" -e DB_POOL="$DB_POOL" -e GIT_SHA="${GITHUB_SHA::8}" \
+            -e TEST_ENV="GitHub Actions ${RUNNER_OS} ${RUNNER_ARCH}, ${ImageOS:-ubuntu} runner, postgres:17 service" \
+            performance/audit-logs.k6.js
+
+      - name: Job summary
+        if: always()
+        run: cat "$RUNNER_TEMP"/k6-report/*.report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no k6 report"
+
+      - name: Backend log on failure
+        if: failure()
+        run: tail -n 80 "$RUNNER_TEMP/backend.log" || true
+
+      # Reports only (metrics, workload, dataset, versions): never the sessions file or a log.
+      - name: Upload the k6 report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: k6-audit-logs-${{ env.PROFILE }}-${{ env.ROWS }}
+          path: ${{ runner.temp }}/k6-report/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Remove session fixtures
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/k6-secrets"

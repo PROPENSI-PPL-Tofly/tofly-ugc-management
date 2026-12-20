@@ -335,11 +335,16 @@ export interface ChartRow<K extends string = string> {
   total: number;
 }
 
-/** One part of a stacked bar: its key in the row, its name in the legend, and its colour. */
+/**
+ * One part of a stacked bar: its key in the row, its name in the legend, and its colour twice:
+ * `color` fills the bar (an SVG attribute) and `swatch` is the same token as a theme class for
+ * the legend, since the production CSP drops an inline style.
+ */
 export interface ChartSegment<K extends string = string> {
   key: K;
   label: string;
   color: string;
+  swatch: string;
 }
 
 function rowsOf<K extends string>(
@@ -363,20 +368,20 @@ export type DeliveryKey = keyof MonthSeries["delivery"];
  * on time, late and missing.
  */
 export const SPENDING_SEGMENTS: readonly ChartSegment<SpendingKey>[] = [
-  { key: "fixedRate", label: "Fixed Rate", color: "var(--color-accent)" },
-  { key: "additionalContent", label: "Konten Tambahan", color: "var(--color-amber)" },
-  { key: "performanceBonus", label: "Bonus Performa", color: "var(--color-green)" },
+  { key: "fixedRate", label: "Fixed Rate", color: "var(--color-accent)", swatch: "bg-accent" },
+  { key: "additionalContent", label: "Konten Tambahan", color: "var(--color-amber)", swatch: "bg-amber" },
+  { key: "performanceBonus", label: "Bonus Performa", color: "var(--color-green)", swatch: "bg-green" },
 ];
 
 export const VIEWS_SEGMENTS: readonly ChartSegment<ViewsKey>[] = [
-  { key: "instagram", label: "Instagram", color: "var(--color-accent)" },
-  { key: "tiktok", label: "TikTok", color: "var(--color-ink-2)" },
+  { key: "instagram", label: "Instagram", color: "var(--color-accent)", swatch: "bg-accent" },
+  { key: "tiktok", label: "TikTok", color: "var(--color-ink-2)", swatch: "bg-ink-2" },
 ];
 
 export const DELIVERY_SEGMENTS: readonly ChartSegment<DeliveryKey>[] = [
-  { key: "onTime", label: "Tepat Waktu", color: "var(--color-green)" },
-  { key: "late", label: "Terlambat", color: "var(--color-amber)" },
-  { key: "notSent", label: "Belum Dikirim", color: "var(--color-red)" },
+  { key: "onTime", label: "Tepat Waktu", color: "var(--color-green)", swatch: "bg-green" },
+  { key: "late", label: "Terlambat", color: "var(--color-amber)", swatch: "bg-amber" },
+  { key: "notSent", label: "Belum Dikirim", color: "var(--color-red)", swatch: "bg-red" },
 ];
 
 /** Spending per Bulan: Fixed Rate, Konten Tambahan and Bonus Performa per month (AC Charts). */

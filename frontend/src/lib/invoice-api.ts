@@ -9,6 +9,7 @@ import type {
   BonusPlatform,
   BonusTierRule,
   InvoiceBreakdown,
+  LineCorrection,
   PerformanceBonusLine,
 } from "./invoice-breakdown";
 import {
@@ -25,8 +26,11 @@ import { periodRange } from "./deadline-period";
 import { DATA_STATE_LABELS, type DataState } from "./link-performance";
 import { readActorName } from "./admin-actor";
 import type { AdjustmentLine } from "./invoice-adjustment";
+import { readAdjustmentChanges } from "./adjustment-change";
 import { readRateChanges } from "./rate-change";
+import { readLineChanges, type LineChange } from "./line-change";
 import { paymentOf, type RawInvoicePayment } from "./invoice-payment-api";
+import { readEarlyEnd } from "./early-end-display";
 
 /** One content item's share of a component, with what its amount was worked out from. */
 export interface RawInvoiceLine {
@@ -34,6 +38,10 @@ export interface RawInvoiceLine {
   contentName: string;
   amount: number;
   basis: Record<string, number | string>;
+  /** Sent by 32.1 on a corrected penalty or bonus line; read only through readLineCorrection. */
+  correction?: unknown;
+  /** Every correction and revert of the line, oldest first; read only through readLineChanges. */
+  corrections?: unknown;
 }
 
 /** One part of an invoice; the amount is null while it waits for data or for a formula. */
@@ -72,6 +80,10 @@ export interface RawInvoiceRow extends RawInvoicePayment {
     period: number;
     /** Only on a contract ended early (PBI-37). */
     endedEarly?: boolean;
+    /** YYYY-MM-DD, the end it had before the early end; only with endedEarly (SCRUM-334). */
+    originalEndDate?: unknown;
+    /** Why it was ended early; the admin's answer alone carries it (SCRUM-334). */
+    endReason?: unknown;
   };
   components: {
     fixedRate: RawInvoiceComponent;
@@ -114,6 +126,24 @@ export interface RawRateFormula {
   >;
 }
 
+/**
+ * The correction a penalty or bonus line stands under (PBI-32, 32.1), keeping only what the
+ * Rincian says: the frozen amount, the reason and when. Who made it stays out; a broken one is
+ * read as none, so it costs its label and not the page.
+ */
+function readLineCorrection(raw: unknown): { correction?: LineCorrection } {
+  const { systemAmount, reason, correctedAt } = (raw ?? {}) as Record<string, unknown>;
+  if (
+    typeof systemAmount !== "number" ||
+    typeof reason !== "string" ||
+    typeof correctedAt !== "string" ||
+    Number.isNaN(Date.parse(correctedAt))
+  ) {
+    return {};
+  }
+  return { correction: { systemAmount, reason, correctedAt } };
+}
+
 /** One creator's invoice as GET /invoices/:creatorId answers it, for the breakdown popups. */
 export interface RawInvoiceDetail extends RawInvoiceRow {
   /** The Admin who finalized it (PBI-23, 23.10); null when not finalized or not recorded. */
@@ -124,6 +154,8 @@ export interface RawInvoiceDetail extends RawInvoiceRow {
   formula: RawRateFormula | null;
   /** Sent by 16.1; read only through readRateChanges. */
   rateChanges?: unknown;
+  /** Sent by 32.2; read only through readAdjustmentChanges. */
+  adjustmentChanges?: unknown;
 }
 
 /** The page's state as the query GET /invoices reads: the filters that are applied, the page and its size. */
@@ -172,6 +204,16 @@ export function toAdjustmentLine(raw: Omit<RawAdjustment, "actorId">): Adjustmen
   };
 }
 
+/**
+ * The early end of the row's contract, only where the API says there was one (SCRUM-334). A
+ * broken original end reads as none, so it costs the note and not the row (OWASP A10).
+ */
+function earlyEndOf(contract: RawInvoiceRow["contract"]): Pick<InvoiceRow, "earlyEnd"> {
+  if (contract.endedEarly !== true) return {};
+  const earlyEnd = readEarlyEnd({ originalEndDate: contract.originalEndDate, reason: contract.endReason });
+  return earlyEnd ? { earlyEnd } : {};
+}
+
 function toInvoiceRow(raw: RawInvoiceRow): InvoiceRow {
   const { fixedRate, additionalContent, performanceBonus, penalty } = raw.components;
 
@@ -199,6 +241,7 @@ function toInvoiceRow(raw: RawInvoiceRow): InvoiceRow {
     adjustments: (raw.adjustments ?? []).map(toAdjustmentLine),
     frozenAt: raw.snapshot?.finalizedAt ?? null,
     ...paymentOf(raw),
+    ...earlyEndOf(raw.contract),
   };
 }
 
@@ -269,6 +312,11 @@ function tierRules(formula: RawRateFormula | null): BonusTierRule[] {
   });
 }
 
+/** The lines' history, only when there is any: an invoice nobody corrected reads as before. */
+function withLineChanges(lineChanges: LineChange[]): { lineChanges?: LineChange[] } {
+  return lineChanges.length > 0 ? { lineChanges } : {};
+}
+
 /** The total Finalize froze, or undefined for anything that cannot be an amount owed. */
 function frozenTotal(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -292,6 +340,8 @@ export function toInvoiceBreakdown(raw: RawInvoiceDetail): InvoiceBreakdown {
     ...(finalizedTotal !== undefined && { finalizedTotal }),
     creatorName: raw.creatorName,
     rateChanges: readRateChanges(raw.rateChanges),
+    adjustmentChanges: readAdjustmentChanges(raw.adjustmentChanges),
+    ...withLineChanges([...readLineChanges("penalty", penalty.lines), ...readLineChanges("bonus", performanceBonus.lines)]),
     fixed: {
       period: {
         number: raw.periodNumber,
@@ -325,6 +375,7 @@ export function toInvoiceBreakdown(raw: RawInvoiceDetail): InvoiceBreakdown {
         tier: basisNumber(line, "tier"),
         amount: line.amount,
         ...lineSource(line),
+        ...readLineCorrection(line.correction),
       })),
       total: performanceBonus.amount ?? 0,
       performance: performanceBonus.status === "waiting_for_data" ? "waiting" : "ready",
@@ -346,6 +397,7 @@ export function toInvoiceBreakdown(raw: RawInvoiceDetail): InvoiceBreakdown {
           // contract is running; past its end the backend stops counting.
           ongoing:
             line.basis.handedIn === "no" && daysLate < cap && raw.contract.status === "active",
+          ...readLineCorrection(line.correction),
         };
       }),
       total: penalty.amount ?? 0,

@@ -31,7 +31,7 @@ describe("validateAdjustment", () => {
 
   it.each(["", "   "])("says an amount left blank is required (%j)", (amount) => {
     expect(validateAdjustment(draft({ amount }))).toEqual({ amount: AMOUNT_EMPTY });
-    expect(AMOUNT_EMPTY).toBe("Jumlah wajib diisi");
+    expect(AMOUNT_EMPTY).toBe("Nominal wajib diisi");
   });
 
   it.each(["abc", "0", "-0", "1e5", "Rp100", "12,", "--5", "1.2345", "1.5", "2.50", "-0.01", "007"])(
@@ -52,8 +52,8 @@ describe("validateAdjustment", () => {
   );
 
   it("uses the backend's wording for a wrong amount, so the form and the server agree", () => {
-    expect(AMOUNT_INVALID).toBe("Jumlah harus angka bulat dan bukan nol");
-    expect(AMOUNT_TOO_LARGE).toBe("Jumlah maksimal Rp10.000.000 per penyesuaian");
+    expect(AMOUNT_INVALID).toBe("Nominal harus angka bulat dan bukan nol");
+    expect(AMOUNT_TOO_LARGE).toBe("Nominal maksimal Rp10.000.000 per penyesuaian");
   });
 
   it.each(["10000000", "-10000000", "1", "-1"])("takes %j, inside the Rp10.000.000 limit", (amount) => {

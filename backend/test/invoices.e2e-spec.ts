@@ -656,9 +656,9 @@ describe('Invoices API (e2e)', () => {
   // OWASP Top 10:2025 A06 — one adjustment stays within a contract's fixed-rate cap, in whole
   // rupiah, so a typo or a number past 2^53 can never be stored rounded or inflate a payout.
   it.each([
-    ['a fraction of a rupiah', 1.5, 'Jumlah harus angka bulat dan bukan nol'],
-    ['one rupiah over the limit', 10_000_001, 'Jumlah maksimal Rp10.000.000 per penyesuaian'],
-    ['past the safe integer range', Number.MAX_SAFE_INTEGER + 2, 'Jumlah maksimal Rp10.000.000 per penyesuaian'],
+    ['a fraction of a rupiah', 1.5, 'Nominal harus angka bulat dan bukan nol'],
+    ['one rupiah over the limit', 10_000_001, 'Nominal maksimal Rp10.000.000 per penyesuaian'],
+    ['past the safe integer range', Number.MAX_SAFE_INTEGER + 2, 'Nominal maksimal Rp10.000.000 per penyesuaian'],
   ])('refuses an amount that is %s and stores nothing', async (_case, amount, message) => {
     await expectAdjustmentStateUnchanged(async () => {
       const response = await admin

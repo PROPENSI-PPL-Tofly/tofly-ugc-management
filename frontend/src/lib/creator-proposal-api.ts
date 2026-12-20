@@ -10,6 +10,7 @@ export type SubmitProposalResult = { ok: true } | { ok: false; message: string; 
 
 const FAILED = "Pengajuan gagal dikirim. Coba lagi.";
 const NOT_ACTIVE = "Pengajuan hanya bisa dikirim selama kontrakmu aktif.";
+const LIMIT_REACHED = "Masih ada 5 pengajuan yang menunggu Admin. Tunggu keputusannya atau batalkan salah satu.";
 
 const FIELDS: readonly (keyof ProposalFields)[] = ["name", "brief", "deadline", "notes"];
 
@@ -52,6 +53,12 @@ export async function submitProposal(fields: ProposalFields): Promise<SubmitProp
 
   // AC 3: the API is the last word on who may propose; its own words never reach the creator.
   if (response.status === 403) return failed(NOT_ACTIVE);
+
+  // The cap on proposals waiting for Admin: told by its code, in the app's own words.
+  if (response.status === 409) {
+    const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+    return failed(body?.code === "PROPOSAL_LIMIT_REACHED" ? LIMIT_REACHED : FAILED);
+  }
 
   if (response.status === 422) {
     const errors = fieldErrors(await response.json().catch(() => null));

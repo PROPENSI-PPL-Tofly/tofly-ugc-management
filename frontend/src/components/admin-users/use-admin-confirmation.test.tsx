@@ -266,3 +266,26 @@ describe("one confirmation for the whole page", () => {
     expect(requestConfirmation).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the confirmation's window", () => {
+  beforeEach(() => {
+    vi.mocked(requestConfirmation).mockReset();
+    vi.mocked(verifyConfirmation).mockReset();
+  });
+
+  // A backend answer without a readable end still opens the 15 minutes AC 11 promises.
+  it("holds a confirmation for 15 minutes when the backend's end is not a date", async () => {
+    codeIsSent("not a date");
+    const run = vi.fn();
+    render(<Harness run={run} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah peran" }));
+    await typeCode("123456");
+    await confirm();
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Ubah peran" }));
+
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(requestConfirmation).toHaveBeenCalledTimes(1);
+  });
+});

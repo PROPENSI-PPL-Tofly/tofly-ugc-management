@@ -47,6 +47,8 @@ export const AUDIT_ACTIONS_BY_CATEGORY = {
   invoice_pembayaran: [
     "invoice_finalized",
     "invoice_line_corrected",
+    "invoice_adjustment_updated",
+    "invoice_adjustment_deleted",
     "invoice_acknowledged",
     "payment_proof_uploaded",
     "payment_confirmed",
@@ -198,6 +200,8 @@ const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   manual_performance_saved: "Isi Angka Manual",
   invoice_finalized: "Finalize Invoice",
   invoice_line_corrected: "Koreksi Invoice",
+  invoice_adjustment_updated: "Ubah Penyesuaian",
+  invoice_adjustment_deleted: "Hapus Penyesuaian",
   invoice_acknowledged: "Konfirmasi Invoice",
   payment_proof_uploaded: "Upload Bukti Bayar",
   payment_confirmed: "Konfirmasi Pembayaran",
@@ -374,6 +378,8 @@ const AUDIT_FIELDS: Record<string, { label: string; format?: Format }> = {
   name: { label: "Nama" },
   email: { label: "Email" },
   total: { label: "Total", format: asMoney },
+  // PBI-32: what a corrected line or an edited adjustment moves; a deleted one moves nothing.
+  amount: { label: "Nominal", format: asMoney },
   fixedRate: { label: "Fixed Rate", format: asMoney },
   specificBonus: { label: "Bonus Spesifik", format: asMoney },
   performanceBonus: { label: "Bonus Performa", format: asPerformanceBonus },

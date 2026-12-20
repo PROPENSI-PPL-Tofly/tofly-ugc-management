@@ -222,6 +222,30 @@ describe("Detail Konten's hand-ins for a creator", () => {
       expect(refresh).toHaveBeenCalled();
     });
 
+    // The link that went through before a refusal shows at once: the content is read again.
+    it("reads the content again when only part of the links was saved", async () => {
+      const { load, saveLinks } = open(detail(APPROVED));
+      saveLinks.mockResolvedValueOnce({
+        ok: false,
+        message: "Link TikTok sudah dipakai di konten lain",
+        saved: [{ platform: "instagram", url: "https://www.instagram.com/reel/ABC123/" }],
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Submit Link Video" }));
+
+      fireEvent.change(screen.getByRole("textbox", { name: "Link Instagram" }), {
+        target: { value: "https://www.instagram.com/reel/ABC123/" },
+      });
+      fireEvent.change(screen.getByRole("textbox", { name: "Link TikTok" }), {
+        target: { value: "https://www.tiktok.com/@rangga/video/7312345678901234567" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Kirim Link" }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Ya, Kirim" }));
+      });
+
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    });
+
     // A sent content's links are changed from their own cards: the form opens in the card.
     describe("once a link is sent", () => {
       const SENT = {
@@ -283,6 +307,22 @@ describe("Detail Konten's hand-ins for a creator", () => {
         expect(await screen.findByText("Link video diperbarui.")).toBeInTheDocument();
       });
 
+      it("reads the content again when a link added from a card was only partly saved", async () => {
+        const { load, saveLinks } = open(detail(SENT));
+        saveLinks.mockResolvedValueOnce({ ok: false, message: "Invoice terkunci", saved: [] });
+
+        fireEvent.click(await screen.findByRole("button", { name: "Tambah link TikTok" }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Link TikTok" }), {
+          target: { value: "https://www.tiktok.com/@rangga/video/7312345678901234567" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Kirim Link" }));
+        await act(async () => {
+          fireEvent.click(await screen.findByRole("button", { name: "Ya, Kirim" }));
+        });
+
+        await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+      });
+
       it("adds a link for a platform still without one from the + under the cards", async () => {
         const { saveLinks } = open(detail(SENT));
 
@@ -327,5 +367,93 @@ describe("Detail Konten's hand-ins for a creator", () => {
       expect(screen.queryByRole("textbox", { name: "Link Instagram" })).toBeNull();
       expect(screen.getByRole("button", { name: "Submit Link Video" })).toBeInTheDocument();
     });
+  });
+});
+
+// Pinned before the panel's modes become one state object: what an open hand-in does to the
+// foot. Each line here is how the panel behaves today.
+describe("a creator's hand-in mode, as it behaves today", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+  afterEach(cleanup);
+
+  const SENT_LINK = {
+    status: "link_submitted" as const,
+    waitingOn: null,
+    creatorActions: [],
+    links: [
+      {
+        platform: "instagram" as const,
+        url: "https://www.instagram.com/reel/ABC123/",
+        submittedAt: "2026-10-18",
+        performance: {
+          platform: "instagram" as const,
+          url: "https://www.instagram.com/reel/ABC123/",
+          views: null,
+          likes: null,
+          comments: null,
+          shares: null,
+          state: "waiting" as const,
+          lastSyncedAt: null,
+          manualAt: null,
+        },
+      },
+    ],
+  };
+
+  function foot() {
+    return screen.getByRole("dialog").querySelector("[data-modal-footer]") as HTMLElement;
+  }
+
+  it("takes Tutup out of the foot while a draft is being handed in", async () => {
+    open(detail());
+    expect(await screen.findByRole("button", { name: "Tutup" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit Draft" }));
+
+    expect(screen.queryByRole("button", { name: "Tutup" })).toBeNull();
+  });
+
+  it("opens a slot in the foot for the hand-in's own buttons only while it is open", async () => {
+    open(detail());
+    await screen.findByRole("button", { name: "Submit Draft" });
+    expect(foot().querySelectorAll(":scope > div")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit Draft" }));
+
+    expect(foot().querySelectorAll(":scope > div")).toHaveLength(1);
+  });
+
+  it("hides a touchpoint's own actions while a link is changed from its card", async () => {
+    render(
+      <ContentDetailPanel
+        contentId={CONTENT}
+        role="creator"
+        onClose={vi.fn()}
+        load={vi.fn().mockResolvedValue(detail(SENT_LINK))}
+        actions={<button type="button">Aksi Touchpoint</button>}
+        handIn={{ saveLinks: vi.fn<VideoLinksSaver>() }}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Aksi Touchpoint" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ubah link Instagram" }));
+
+    expect(screen.queryByRole("button", { name: "Aksi Touchpoint" })).toBeNull();
+  });
+
+  it("asks in the hand-in's own words before closing throws its typing away", async () => {
+    const { onClose } = open(detail());
+    fireEvent.click(await screen.findByRole("button", { name: "Submit Draft" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Link File Draft" }), {
+      target: { value: "https://drive.google.com/file/d/abc/view" },
+    });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    const ask = screen.getByRole("alertdialog", { name: "Batalkan pengiriman?" });
+    expect(ask).toHaveTextContent("Data yang sudah diisi akan hilang.");
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

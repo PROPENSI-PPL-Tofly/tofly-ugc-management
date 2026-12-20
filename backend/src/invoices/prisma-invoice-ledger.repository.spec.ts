@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { INVOICE_ADJUSTMENT_READ_SELECT } from './invoice-rows.js';
 import {
+  ADMIN_ACCOUNT_ROW_SELECT,
   LIFECYCLE_SELECT,
   LISTING_SELECT,
 } from './invoice-ledger.repository.js';
@@ -13,6 +14,7 @@ describe('PrismaInvoiceLedgerRepository', () => {
   const prisma = {
     invoices: { findMany: vi.fn() },
     invoice_adjustments: { findMany: vi.fn(), groupBy: vi.fn() },
+    users: { findMany: vi.fn() },
   };
   const repository = new PrismaInvoiceLedgerRepository(
     prisma as unknown as InvoiceLedgerClient,
@@ -23,6 +25,7 @@ describe('PrismaInvoiceLedgerRepository', () => {
     prisma.invoices.findMany.mockResolvedValue([]);
     prisma.invoice_adjustments.findMany.mockResolvedValue([]);
     prisma.invoice_adjustments.groupBy.mockResolvedValue([]);
+    prisma.users.findMany.mockResolvedValue([]);
   });
 
   describe('lifecycleOf', () => {
@@ -133,6 +136,31 @@ describe('PrismaInvoiceLedgerRepository', () => {
 
       // Act
       const result = await repository.adjustmentsOf(['invoice-1']);
+
+      // Assert
+      expect(result).toBe(rows);
+    });
+  });
+
+  describe('adminAccountsOf', () => {
+    it('reads the requested admins by id with only the columns that name them', async () => {
+      // Act
+      await repository.adminAccountsOf(['admin-1', 'admin-2']);
+
+      // Assert
+      expect(prisma.users.findMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: { in: ['admin-1', 'admin-2'] } },
+        select: ADMIN_ACCOUNT_ROW_SELECT,
+      });
+    });
+
+    it('answers the rows as the database gives them', async () => {
+      // Arrange
+      const rows = [{ id: 'admin-1' }];
+      prisma.users.findMany.mockResolvedValue(rows);
+
+      // Act
+      const result = await repository.adminAccountsOf(['admin-1']);
 
       // Assert
       expect(result).toBe(rows);

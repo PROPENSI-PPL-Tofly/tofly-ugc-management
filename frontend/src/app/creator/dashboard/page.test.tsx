@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { fetchCreatorDashboard, type CreatorDashboard } from "@/lib/creator-dashboard.server";
+import { fetchCreatorDashboardCards } from "@/lib/creator-dashboard-cards.server";
 import { aCreatorInvoice } from "@/lib/creator-invoice.builder";
 import { CreatorInvoicesError, type CreatorInvoice } from "@/lib/creator-invoice";
 import { fetchMyInvoices } from "@/lib/creator-invoice.server";
@@ -10,12 +11,27 @@ vi.mock("@/lib/creator-dashboard.server", () => ({
   fetchCreatorDashboard: vi.fn(),
 }));
 
+// GET /me/dashboard, stubbed: the progress and earnings cards (PBI-24, AC 11-12).
+vi.mock("@/lib/creator-dashboard-cards.server", () => ({
+  fetchCreatorDashboardCards: vi.fn(),
+}));
+
 // GET /me/invoices, stubbed: the dashboard reads the contract's last day from it (PBI-37).
 vi.mock("@/lib/creator-invoice.server", () => ({
   fetchMyInvoices: vi.fn(),
 }));
 
 const mockedInvoices = vi.mocked(fetchMyInvoices);
+const mockedCards = vi.mocked(fetchCreatorDashboardCards);
+
+const CARDS = {
+  // Not ending 31 Dec: the early-end test below checks that date never shows.
+  period: { startDate: "2026-09-01", endDate: "2026-11-30" },
+  sent: 3,
+  quota: 6,
+  earningsEstimate: 12_400_000,
+  paymentsHref: "/creator/payments",
+};
 
 const { redirect } = vi.hoisted(() => ({
   // As Next does it: redirect() ends the render by throwing.
@@ -73,6 +89,8 @@ describe("Creator dashboard page", () => {
     mockedFetch.mockReset();
     mockedInvoices.mockReset();
     mockedInvoices.mockResolvedValue([]);
+    mockedCards.mockReset();
+    mockedCards.mockResolvedValue(CARDS);
     // Midday in Jakarta on 9 Oct 2026, so "today" is the same day whatever zone the test runs in.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-09T05:00:00Z"));
@@ -191,6 +209,51 @@ describe("Creator dashboard page", () => {
       await renderPage();
 
       expect(screen.queryByText(/Hari terakhir kontrak/)).not.toBeInTheDocument();
+    });
+  });
+
+  // PBI-24 AC 11-13: the creator's progress and earnings this period, above the task cards.
+  describe("the progress and earnings cards", () => {
+    it("shows content sent against the quota and the earnings estimate before the task cards", async () => {
+      mockedFetch.mockResolvedValue(dashboard());
+
+      await renderPage();
+
+      const sent = screen.getByRole("listitem", { name: "Konten Terkirim" });
+      expect(sent).toHaveTextContent("3/6");
+      const earnings = screen.getByRole("link", { name: /Estimasi Pendapatan/ });
+      expect(earnings).toHaveAttribute("href", "/creator/payments");
+      expect(earnings).toHaveTextContent("Rp12,4 jt");
+      const firstTaskCard = screen.getByRole("link", { name: /Draft Perlu Disubmit/ });
+      expect(sent.compareDocumentPosition(firstTaskCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    // OWASP A10:2025: a failed read costs these two cards only, never the tasks under them.
+    it("says the two cards could not be loaded while the rest of the dashboard shows", async () => {
+      mockedFetch.mockResolvedValue(dashboard());
+      mockedCards.mockRejectedValue(new Error("Creator dashboard cards could not be read"));
+
+      await renderPage();
+
+      expect(screen.getByRole("listitem", { name: "Konten Terkirim" })).toHaveTextContent("Tidak bisa dimuat");
+      expect(screen.getByRole("listitem", { name: "Estimasi Pendapatan" })).toHaveTextContent("Tidak bisa dimuat");
+      expect(screen.getByRole("link", { name: /Draft Perlu Disubmit/ })).toHaveTextContent("3");
+    });
+
+    it("still sends a creator who only waits for payment to Pembayaran when the cards fail too", async () => {
+      redirect.mockClear();
+      mockedFetch.mockRejectedValue(new MyTasksError(403, "PAYMENTS_ONLY"));
+      mockedCards.mockRejectedValue(new Error("Creator dashboard cards could not be read"));
+
+      await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT /creator/payments");
+    });
+
+    it("draws neither card on a dashboard that did not load", async () => {
+      mockedFetch.mockRejectedValue(new MyTasksError(500));
+
+      await renderPage();
+
+      expect(screen.queryByRole("listitem", { name: "Konten Terkirim" })).not.toBeInTheDocument();
     });
   });
 

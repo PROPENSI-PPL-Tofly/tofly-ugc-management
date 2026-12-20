@@ -55,6 +55,7 @@ describe('Tofly tables from the API roles (e2e)', () => {
         'contents',
         'contracts',
         'creators',
+        'invoice_adjustment_changes',
         'invoice_rate_changes',
         'email_log',
         'login_code_requests',

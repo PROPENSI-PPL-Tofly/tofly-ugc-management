@@ -129,7 +129,7 @@ describe("Tugas Saya page", () => {
       "Menunggu Admin2",
       "Selesai3",
     ]);
-    expect(screen.getByRole("tab", { name: /^Menunggu\ Admin2/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /^Menunggu\ Admin, 2/ })).toHaveAttribute("aria-selected", "true");
   });
 
   it("lists the tasks with their actions and pages through them ten at a time, keeping the view", async () => {

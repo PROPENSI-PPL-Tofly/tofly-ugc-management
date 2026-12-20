@@ -67,6 +67,13 @@ describe("ExtendContractModal", () => {
     expect(screen.getByLabelText(/jenis kontrak/i)).toHaveValue("regular");
   });
 
+  // SCRUM-333: the picker greys out every day up to the current end, so an overlapping start cannot be picked.
+  it("lets the start be picked only after the current period ends", () => {
+    renderModal();
+
+    expect(screen.getByLabelText(/mulai kontrak/i)).toHaveAttribute("min", "2027-01-01");
+  });
+
   // PBI-23 AC: a renewal holds its dates to the buffer a Super Admin set, as Tambah Creator does.
   it("holds the end to the configured buffer after the new start", () => {
     render(

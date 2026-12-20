@@ -36,10 +36,18 @@ import { nextDocumentNumber, type DocumentKind } from './invoice-number.js';
 // InvoiceCommandService (PBI-12), the payment proof in PaymentProofService (13.2).
 
 /** The database operations this service uses. */
-type ConfirmationTransaction = Pick<PrismaService, 'invoices' | 'audit_logs' | '$queryRaw'>;
+type ConfirmationTransaction = Pick<
+  PrismaService,
+  'invoices' | 'audit_logs' | '$queryRaw'
+>;
 
-export type InvoiceConfirmationClient = Pick<PrismaService, 'contracts' | 'invoices'> & {
-  $transaction<T>(work: (tx: ConfirmationTransaction) => Promise<T>): Promise<T>;
+export type InvoiceConfirmationClient = Pick<
+  PrismaService,
+  'contracts' | 'invoices'
+> & {
+  $transaction<T>(
+    work: (tx: ConfirmationTransaction) => Promise<T>,
+  ): Promise<T>;
 };
 
 /** One move of the creator: the step it leaves, the step it reaches and what it records. */
@@ -98,19 +106,29 @@ export class InvoiceConfirmationService {
     private readonly audit: AuditLogger = new AuditLogger(),
     @Optional()
     @Inject(CREATOR_NOTIFIER)
-    private readonly notifier: Pick<CreatorNotifier, 'invoicePaid'> = noCreatorEmail,
+    private readonly notifier: Pick<
+      CreatorNotifier,
+      'invoicePaid'
+    > = noCreatorEmail,
     @Optional()
     @Inject(ADMIN_NOTIFIER)
-    private readonly admins: Pick<AdminNotifier, 'invoiceAcknowledged'> = noAdminEmail,
+    private readonly admins: Pick<
+      AdminNotifier,
+      'invoiceAcknowledged'
+    > = noAdminEmail,
   ) {}
 
-  /** The creator accepts the frozen amount: Finalized → Acknowledged. */
+  /**
+   * The creator accepts the frozen amount: Finalized → Acknowledged. `readVersion` is the version of
+   * the invoice they read; one the Admin changed since is refused (PBI-32 AC 11).
+   */
   async acknowledge(
     contractId: string,
     creatorId: string,
+    readVersion: number,
     now = new Date(),
   ): Promise<AcknowledgedInvoiceDto> {
-    await this.move(ACKNOWLEDGE, contractId, creatorId, now);
+    await this.move(ACKNOWLEDGE, contractId, creatorId, now, readVersion);
     // PBI-11 (AC 5, AC 9): every Admin hears the proof can be uploaded; never failing the move.
     await this.admins.invoiceAcknowledged({ contractId });
     return {
@@ -135,14 +153,20 @@ export class InvoiceConfirmationService {
    * Checks the contract is the creator's, asks the invoice's state whether the move is allowed,
    * then moves it with one update guarded on the status it was read in: of two moves at once,
    * the second changes nothing and is told where the invoice now stands. The document the move
-   * issues takes its number in the same transaction, so a lost move gives the number back.
+   * issues takes its number in the same transaction, so a lost move gives the number back. With a
+   * `readVersion`, the update is guarded on that version too, so an Admin's change landing between
+   * the creator's read and this move refuses it (PBI-32 AC 11).
    */
   private async move(
     move: CreatorMove,
     contractId: string,
     creatorId: string,
     now: Date,
+    readVersion?: number,
   ): Promise<void> {
+    const changedSince = (version: number | undefined) =>
+      readVersion !== undefined && version !== readVersion;
+
     const contract = await this.prisma.contracts.findUnique({
       where: { id: contractId },
       select: {
@@ -155,7 +179,7 @@ export class InvoiceConfirmationService {
             last_name: true,
           },
         },
-        invoice: { select: { id: true, status: true } },
+        invoice: { select: { id: true, status: true, version: true } },
       },
     });
 
@@ -177,6 +201,8 @@ export class InvoiceConfirmationService {
 
     // Both moves start from a status only a saved invoice row can have, so the row exists here.
     const invoiceId = contract.invoice!.id;
+    // Refused before any number is taken: what the creator read is no longer what it says.
+    if (changedSince(contract.invoice!.version)) throw invoiceChanged();
     const creatorName = joinName(contract.creators);
 
     // The move, its document number and its "Log Aktivitas" entry land or fail together
@@ -185,7 +211,11 @@ export class InvoiceConfirmationService {
       .$transaction(async (tx) => {
         const number = await nextDocumentNumber(tx, move.issues.kind, now);
         const result = await tx.invoices.updateMany({
-          where: { contract_id: contractId, status: move.from },
+          where: {
+            contract_id: contractId,
+            status: move.from,
+            ...(readVersion !== undefined && { version: readVersion }),
+          },
           data: {
             status: move.to,
             ...move.stamp(contract.creators.user_id, now),
@@ -218,13 +248,24 @@ export class InvoiceConfirmationService {
     if (!moved) {
       const current = await this.prisma.invoices.findUnique({
         where: { contract_id: contractId },
-        select: { status: true },
+        select: { status: true, version: true },
       });
       move.allowedFrom(invoiceState(current?.status ?? 'running'));
+      // Still open to the move, so the row is there (a missing one reads as running and is refused
+      // above) and what moved meanwhile is the amount.
+      if (changedSince(current!.version)) throw invoiceChanged();
       throw new ConflictException({
         code: 'INVOICE_STATUS_CHANGED',
         message: 'Status invoice berubah. Muat ulang lalu coba lagi.',
       });
     }
   }
+}
+
+/** PBI-32 AC 11: the Admin changed the invoice after the creator read it. */
+function invoiceChanged(): ConflictException {
+  return new ConflictException({
+    code: 'INVOICE_CHANGED',
+    message: 'Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.',
+  });
 }

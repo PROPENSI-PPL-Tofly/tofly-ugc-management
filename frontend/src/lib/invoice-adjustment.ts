@@ -13,9 +13,9 @@ import type { InvoiceStatus } from "./invoice";
 /** The reason says why the amount moves; the backend takes at most this many characters. */
 export const REASON_MAX_LENGTH = 500;
 
-export const AMOUNT_EMPTY = "Jumlah wajib diisi";
-export const AMOUNT_INVALID = "Jumlah harus angka bulat dan bukan nol";
-export const AMOUNT_TOO_LARGE = "Jumlah maksimal Rp10.000.000 per penyesuaian";
+export const AMOUNT_EMPTY = "Nominal wajib diisi";
+export const AMOUNT_INVALID = "Nominal harus angka bulat dan bukan nol";
+export const AMOUNT_TOO_LARGE = "Nominal maksimal Rp10.000.000 per penyesuaian";
 export const AMOUNT_THOUSANDS = "Tulis nominal tanpa titik pemisah ribuan, mis. 200000";
 export const REASON_EMPTY = "Alasan wajib diisi";
 export const REASON_TOO_LONG = "Alasan maksimal 500 karakter";
@@ -151,7 +151,18 @@ export const REFUSAL_MESSAGES = {
     "Bonus performa masih menunggu data. Konfirmasi untuk mengunci bonus yang sudah terukur.",
   CONTRACT_NOT_FOUND: "Invoice tidak ditemukan.",
   INVOICE_NOT_FOUND: "Invoice tidak ditemukan.",
+  // PBI-32 (32.4): editing or deleting an adjustment.
+  INVOICE_ALREADY_ACKNOWLEDGED: "Invoice sudah di-acknowledge creator, jadi tidak bisa diubah lagi.",
+  ADJUSTMENT_NOT_FOUND: "Penyesuaian tidak ditemukan. Muat ulang untuk melihat data terbaru.",
+  // PBI-32 (32.3): correcting a penalty or bonus line, in 32.1's words.
+  INVOICE_LINE_NOT_FOUND: "Baris invoice tidak ditemukan.",
 } as const;
+
+/**
+ * The refusal that says the creator acknowledged while the admin's panel was open (AC 12): the
+ * invoice on screen is out of date, so the host reads it again and its moves go.
+ */
+export const ACKNOWLEDGED_MEANWHILE: keyof typeof REFUSAL_MESSAGES = "INVOICE_ALREADY_ACKNOWLEDGED";
 
 /** The admin's words for a refusal code, or null for one this page does not know. */
 export function refusalMessage(code: string | undefined): string | null {

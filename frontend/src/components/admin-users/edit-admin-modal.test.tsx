@@ -69,3 +69,20 @@ describe("Ubah Admin", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe("Ubah Admin's guards", () => {
+  // Enter in the name submits the form even while Simpan is disabled; it still sends nothing.
+  it("sends nothing when the form is submitted without a name", () => {
+    const { onSubmit } = renderModal({ user: adminUser({ name: "" }) });
+
+    fireEvent.submit(screen.getByLabelText(/Nama/).closest("form")!);
+
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("shows a refusal about the whole form above the fields", () => {
+    renderModal({ formError: "Perubahan gagal disimpan. Coba lagi." });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Perubahan gagal disimpan. Coba lagi.");
+  });
+});

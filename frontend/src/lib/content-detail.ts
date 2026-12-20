@@ -160,9 +160,12 @@ const actingAdmin = (event: RawContentEvent) => event.actor.name ?? ADMIN_LABEL;
 //
 // Open/Closed Principle: one entry per kind in a table, not a switch inside describeJourney.
 // A new kind of event is a new entry here (the Record type refuses to compile without it),
-// and the function that walks the events stays as it is.
+// and the function that walks the events stays as it is. A follow-up takes no step of its own
+// (it reads under its revision note), so it has no wording.
+type StepEventType = Exclude<DetailEventType, "revision_followup_added">;
+
 const STEP_WORDING: Record<
-  DetailEventType,
+  StepEventType,
   (ordinal: number, by: RawContentEvent["actor"]["role"], event: RawContentEvent) => {
     title: string;
     linkLabel: string | null;
@@ -199,8 +202,6 @@ const STEP_WORDING: Record<
   },
   // An admin's edit of scheduled content (PBI-25 AC 4); what changed is listed under it.
   content_updated: (_ordinal, _by, event) => ({ title: `Diubah ${actingAdmin(event)}`, linkLabel: null }),
-  // The follow-up itself reads under the note it adds to; this step only marks when.
-  revision_followup_added: () => ({ title: "Catatan susulan ditambahkan", linkLabel: null }),
 };
 
 /** The lines under an edit: the old and new deadline and name, and that the brief changed. */
@@ -264,7 +265,7 @@ export function describeJourney(events: RawContentEvent[]): JourneyStep[] {
 
     // A kind newer than this build (the backend deploys first) is left out rather than guessed
     // at, as the backend skips a stored kind it does not know.
-    const wording = STEP_WORDING[event.type] as (typeof STEP_WORDING)[DetailEventType] | undefined;
+    const wording = STEP_WORDING[event.type] as (typeof STEP_WORDING)[StepEventType] | undefined;
     if (!wording) continue;
     const { title, linkLabel } = wording(ordinal, event.actor.role, event);
 

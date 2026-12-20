@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { jakartaDay, joinName } from '../creators/evergreen.js';
+import { monitored } from '../monitoring/security-events.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EMAIL_LOG_STORE, type EmailLogStore, type LoggedEmail } from './email-log-store.js';
 import { EmailNotifier, type EmailEvent } from './email-notifier.js';
@@ -96,8 +97,13 @@ export class DailyEmailRun {
 
   private readonly log = new Logger(DailyEmailRun.name);
 
-  async run(): Promise<DailyEmailReport> {
+  run(): Promise<DailyEmailReport> {
     const now = this.clock();
+    // Each 08:00 run is timed in Sentry as one span, so a run that slows or stops shows there.
+    return monitored('email.daily_run', { 'email_run.day': jakartaDay(now) }, () => this.runAt(now));
+  }
+
+  private async runAt(now: Date): Promise<DailyEmailReport> {
     // Review on #253 (Kak Satria, AC 8): the mail server may have accepted a row left sending, as
     // with a timeout, so it is closed rather than sent a second time. Review on #264 (OWASP A09):
     // how many is answered and logged, since each may not have reached its creator.

@@ -10,6 +10,7 @@ import { AppModule } from '../src/app.module.js';
 import { jakartaMidnight } from '../src/creators/evergreen.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { RateFormulaService } from '../src/rate-formula/rate-formula.service.js';
+import { readVersion } from './creator-invoices.js';
 import { numbersFor } from './document-numbers.js';
 import { as, signIn, signInAsAdmin } from './sessions.js';
 
@@ -225,6 +226,7 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
 
       const acked = await nadia
         .post(`/me/invoices/${nadiaEarlier}/acknowledge`)
+        .send({ version: await readVersion(nadia, nadiaEarlier) })
         .expect(201);
       expect(acked.body).toEqual({
         invoiceStatus: 'creator_acked',
@@ -295,6 +297,7 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
       await finalize(kevinContract);
       const acked = await kevin
         .post(`/me/invoices/${kevinContract}/acknowledge`)
+        .send({ version: await readVersion(kevin, kevinContract) })
         .expect(201);
       const kevinRows = await admin
         .get('/invoices')
@@ -368,7 +371,9 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
       // to read, at the top level or inside the frozen snapshot. The admin who commented is named
       // by email; the creator's own email is never sent back.
       expect(JSON.stringify(res.body)).not.toContain(adminId);
-      expect(JSON.stringify(res.body)).not.toContain(`${MARKER}-nadia@example.com`);
+      expect(JSON.stringify(res.body)).not.toContain(
+        `${MARKER}-nadia@example.com`,
+      );
     });
 
     // PRD Sprint 4, rule 1: access follows the contracts, so a creator with none has nothing to
@@ -400,6 +405,7 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
     it('acknowledging an invoice that is still running', async () => {
       const res = await nadia
         .post(`/me/invoices/${nadiaCurrent}/acknowledge`)
+        .send({ version: await readVersion(nadia, nadiaCurrent) })
         .expect(409);
 
       expect(res.body).toEqual({
@@ -428,9 +434,11 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
     it('a second acknowledge and a second confirmation', async () => {
       const ackAgain = await kevin
         .post(`/me/invoices/${kevinContract}/acknowledge`)
+        .send({ version: await readVersion(kevin, kevinContract) })
         .expect(409);
       const ackPaid = await nadia
         .post(`/me/invoices/${nadiaEarlier}/acknowledge`)
+        .send({ version: await readVersion(nadia, nadiaEarlier) })
         .expect(409);
       const confirmAgain = await nadia
         .post(`/me/invoices/${nadiaEarlier}/confirm-receipt`)
@@ -456,6 +464,7 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
 
       const ack = await kevin
         .post(`/me/invoices/${sariContract}/acknowledge`)
+        .send({ version: await readVersion(kevin, sariContract) })
         .expect(403);
       const confirm = await kevin
         .post(`/me/invoices/${sariContract}/confirm-receipt`)
@@ -472,6 +481,7 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
     it('a contract that does not exist, as not found', async () => {
       const res = await kevin
         .post('/me/invoices/00000000-0000-4000-8000-000000000000/acknowledge')
+        .send({ version: 0 })
         .expect(404);
 
       expect(res.body).toEqual({
@@ -535,9 +545,9 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
       await finalize(contractId);
 
       const list = await revoked.client.get('/me/invoices');
-      const acked = await revoked.client.post(
-        `/me/invoices/${contractId}/acknowledge`,
-      );
+      const acked = await revoked.client
+        .post(`/me/invoices/${contractId}/acknowledge`)
+        .send({ version: await readVersion(revoked.client, contractId) });
       expect([list.status, acked.status]).toEqual([200, 201]);
 
       const uploaded = await admin
@@ -563,10 +573,12 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
   describe('edge:', () => {
     // OWASP Top 10:2025 A06 (Insecure Design): two acknowledges at once move the invoice once.
     it('two acknowledges at once: one wins, the other is told it is already acknowledged', async () => {
-      const answers = await Promise.all([
-        sari.client.post(`/me/invoices/${sariContract}/acknowledge`),
-        sari.client.post(`/me/invoices/${sariContract}/acknowledge`),
-      ]);
+      const version = await readVersion(sari.client, sariContract);
+      const ack = () =>
+        sari.client
+          .post(`/me/invoices/${sariContract}/acknowledge`)
+          .send({ version });
+      const answers = await Promise.all([ack(), ack()]);
 
       expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);
       expect(answers.find(({ status }) => status === 409)?.body.code).toBe(
@@ -581,12 +593,18 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
     // PBI-31: the database refuses an issued invoice without its number and a paid one without
     // its receipt number, whatever code writes it.
     it.each([
-      ['creator_acked', 'invoice_number', { invoice_number: null, receipt_number: null }],
+      [
+        'creator_acked',
+        'invoice_number',
+        { invoice_number: null, receipt_number: null },
+      ],
       ['paid', 'receipt_number', { receipt_number: null }],
     ] as const)(
       'the database refuses a %s invoice without its %s',
       async (status, _column, missing) => {
-        const numbered = await creator(`Nomor-${status}`, [{ start: -60, end: -1 }]);
+        const numbered = await creator(`Nomor-${status}`, [
+          { start: -60, end: -1 },
+        ]);
         const now = new Date();
 
         await expect(
@@ -604,7 +622,9 @@ describe('Invoice status flow and creator confirmation (e2e)', () => {
               ...missing,
             },
           }),
-        ).rejects.toThrow(/invoices_(invoice_number_when_issued|receipt_number_when_paid)/);
+        ).rejects.toThrow(
+          /invoices_(invoice_number_when_issued|receipt_number_when_paid)/,
+        );
       },
     );
 

@@ -17,6 +17,7 @@ export function useCreatorMove(): {
   run: <Accepted extends { ok: true }>(
     send: () => Promise<Accepted | CreatorRefusal>,
     onAccepted: (accepted: Accepted) => void,
+    onRefused?: (refusal: CreatorRefusal) => void,
   ) => Promise<void>;
   clear: () => void;
 } {
@@ -26,6 +27,8 @@ export function useCreatorMove(): {
   async function run<Accepted extends { ok: true }>(
     send: () => Promise<Accepted | CreatorRefusal>,
     onAccepted: (accepted: Accepted) => void,
+    /** What else a refusal asks for, beside showing it, such as reading the page again. */
+    onRefused?: (refusal: CreatorRefusal) => void,
   ) {
     setBusy(true);
     setRefusal(null);
@@ -36,6 +39,7 @@ export function useCreatorMove(): {
         return;
       }
       setRefusal(outcome.message);
+      onRefused?.(outcome);
     } catch {
       setRefusal(CREATOR_REFUSALS.GENERIC);
     } finally {

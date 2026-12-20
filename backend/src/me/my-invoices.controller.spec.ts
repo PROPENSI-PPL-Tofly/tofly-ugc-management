@@ -92,14 +92,34 @@ describe('MyInvoicesController', () => {
       const res = await server()
         .post(`/me/invoices/${CONTRACT}/acknowledge`)
         .set(DEV_CREATOR_HEADER, CREATOR)
-        .send({ creatorId: 'someone-else', status: 'paid' })
+        .send({ version: 4 })
         .expect(201);
 
       expect(res.body).toEqual(answer);
+      // PBI-32 AC 11: the version the creator read goes with them, the creator from the session.
       expect(confirmations.acknowledge).toHaveBeenCalledExactlyOnceWith(
         CONTRACT,
         CREATOR,
+        4,
       );
+    });
+
+    // OWASP Top 10:2025 A06, A08: no acknowledgement without the version read, and nothing else.
+    it.each([
+      ['no version', {}],
+      ['a version that is not a whole number', { version: '4' }],
+      [
+        'who and what the server decides',
+        { version: 4, creatorId: 'someone-else', status: 'paid' },
+      ],
+    ])('refuses %s with 422 before acknowledging', async (_case, body) => {
+      await server()
+        .post(`/me/invoices/${CONTRACT}/acknowledge`)
+        .set(DEV_CREATOR_HEADER, CREATOR)
+        .send(body)
+        .expect(422);
+
+      expect(confirmations.acknowledge).not.toHaveBeenCalled();
     });
 
     it('confirms receipt of one invoice as the signed-in creator', async () => {
@@ -127,21 +147,31 @@ describe('MyInvoicesController', () => {
     it.each([
       ['invoice', 'invoice-pdf', 'Invoice_RanggaPratama_Periode2.pdf'],
       ['receipt', 'receipt-pdf', 'Receipt_RanggaPratama_Periode2.pdf'],
-    ] as const)("sends the signed-in creator's %s as a PDF to save", async (document, route, fileName) => {
-      pdfs.forContract.mockResolvedValue({ fileName, bytes: Buffer.from('%PDF-1.3') });
+    ] as const)(
+      "sends the signed-in creator's %s as a PDF to save",
+      async (document, route, fileName) => {
+        pdfs.forContract.mockResolvedValue({
+          fileName,
+          bytes: Buffer.from('%PDF-1.3'),
+        });
 
-      const res = await server()
-        .get(`/me/invoices/${CONTRACT}/${route}`)
-        .set(DEV_CREATOR_HEADER, CREATOR)
-        .expect(200);
+        const res = await server()
+          .get(`/me/invoices/${CONTRACT}/${route}`)
+          .set(DEV_CREATOR_HEADER, CREATOR)
+          .expect(200);
 
-      expect(pdfs.forContract).toHaveBeenCalledWith(CONTRACT, { creatorId: CREATOR }, document);
-      expect(res.headers).toMatchObject({
-        'content-type': 'application/pdf',
-        'content-disposition': `attachment; filename*=UTF-8''${fileName}`,
-        'cache-control': 'private, no-store',
-      });
-    });
+        expect(pdfs.forContract).toHaveBeenCalledWith(
+          CONTRACT,
+          { creatorId: CREATOR },
+          document,
+        );
+        expect(res.headers).toMatchObject({
+          'content-type': 'application/pdf',
+          'content-disposition': `attachment; filename*=UTF-8''${fileName}`,
+          'cache-control': 'private, no-store',
+        });
+      },
+    );
 
     it("answers 403 for another creator's invoice", async () => {
       pdfs.forContract.mockRejectedValue(new ForbiddenException());
@@ -154,7 +184,10 @@ describe('MyInvoicesController', () => {
 
     it('refuses without a creator, or with an id that is not a UUID', async () => {
       await server().get(`/me/invoices/${CONTRACT}/invoice-pdf`).expect(401);
-      await server().get('/me/invoices/not-a-uuid/receipt-pdf').set(DEV_CREATOR_HEADER, CREATOR).expect(400);
+      await server()
+        .get('/me/invoices/not-a-uuid/receipt-pdf')
+        .set(DEV_CREATOR_HEADER, CREATOR)
+        .expect(400);
 
       expect(pdfs.forContract).not.toHaveBeenCalled();
     });

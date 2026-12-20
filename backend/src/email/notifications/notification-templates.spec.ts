@@ -162,6 +162,31 @@ describe('NOTIFICATION_TEMPLATES', () => {
     );
   });
 
+  // A penalty that outweighed the pay leaves nothing to pay, so the creator is not told an Admin
+  // will pay them.
+  it('says nothing is paid on an invoice that totals Rp0, and still asks for the check', () => {
+    expect(
+      NOTIFICATION_TEMPLATES.invoice_finalized.lines({
+        ...NOTIFICATION_SAMPLES.invoice_finalized,
+        total: 0,
+      }),
+    ).toEqual([
+      'Invoice periode 2 sudah difinalisasi dengan total Rp0.',
+      'Tidak ada yang dibayarkan untuk periode ini. Cek rinciannya, lalu konfirmasi.',
+    ]);
+  });
+
+  // The menu calls the creator's list Tugas Saya; the emails use the same words.
+  it('names the creator\'s list Tugas Saya, as the menu does', () => {
+    const texts = TEMPLATES.flatMap((template) => {
+      const parts = partsOf(template);
+      return [parts.subject, ...parts.lines, parts.button.label];
+    });
+
+    expect(texts.filter((text) => text.includes('Task Saya'))).toEqual([]);
+    expect(partsOf('content_deleted').button.label).toBe('Lihat Tugas Saya');
+  });
+
   it('numbers the new contract period and gives its days (AC 1)', () => {
     expect(partsOf('period_added')).toMatchObject({
       subject: 'Periode kontrak baru mulai 1 Mar 2027',

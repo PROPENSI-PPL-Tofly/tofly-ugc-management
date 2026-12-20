@@ -133,6 +133,34 @@ describe("toInvoiceList", () => {
     expect(toInvoiceList({ ...RAW, items: [endedEarly] }).rows[0].contractEnd).toBe("2026-10-05");
   });
 
+  // SCRUM-334: the Rincian says when the contract would have ended and why it was ended early.
+  it("reads a contract ended early with the end it replaced and why", () => {
+    const ended = {
+      ...RAW_RANGGA,
+      contract: { ...RAW_RANGGA.contract, endedEarly: true, originalEndDate: "2026-12-31", endReason: "fraud" },
+    };
+
+    expect(toInvoiceList({ ...RAW, items: [ended] }).rows[0].earlyEnd).toEqual({
+      originalEndDate: "2026-12-31",
+      reason: "fraud",
+    });
+  });
+
+  it("reads no early end on a contract that runs its course", () => {
+    expect(toInvoiceList(RAW).rows[0]).not.toHaveProperty("earlyEnd");
+  });
+
+  // OWASP A10: a broken answer costs the note, not the row.
+  it.each([
+    { endedEarly: true },
+    { endedEarly: true, originalEndDate: "31/12/2026", endReason: "fraud" },
+    { originalEndDate: "2026-12-31", endReason: "fraud" },
+  ])("reads no early end from %j", (early) => {
+    const ended = { ...RAW_RANGGA, contract: { ...RAW_RANGGA.contract, ...early } };
+
+    expect(toInvoiceList({ ...RAW, items: [ended] }).rows[0]).not.toHaveProperty("earlyEnd");
+  });
+
   it("carries each manual adjustment with its reason and the moment it was added", () => {
     const adjusted = {
       ...RAW_RANGGA,
@@ -642,6 +670,7 @@ describe("toInvoiceBreakdown", () => {
     expect(toInvoiceBreakdown(RAW_UPCOMING_NO_FORMULA)).toEqual({
       creatorName: "Farah Nur Aini",
       rateChanges: [],
+      adjustmentChanges: [],
       fixed: {
         period: { number: 1, start: "2026-11-01", end: "2027-01-31", quotaDone: 0, quotaTotal: 3 },
         total: 0,
@@ -767,4 +796,86 @@ describe("toInvoiceBreakdown with fixed rate changes", () => {
   it("carries them for the Aktivitas", () => {
     expect(toInvoiceBreakdown({ ...RAW_RANGGA_DETAIL, rateChanges: [change] }).rateChanges).toEqual([change]);
   });
+});
+
+// PBI-32 (32.4): the edits and deletes of the adjustments, for the admin's Aktivitas (AC 8).
+describe("toInvoiceBreakdown with adjustment changes", () => {
+  const change = {
+    id: "a1",
+    action: "deleted",
+    oldAmount: 200000,
+    newAmount: null,
+    reason: "Bonus event",
+    actorName: "rina@example.com",
+    createdAt: "2026-11-25T03:00:00Z",
+  };
+
+  it("carries them for the Aktivitas", () => {
+    expect(toInvoiceBreakdown({ ...RAW_RANGGA_DETAIL, adjustmentChanges: [change] }).adjustmentChanges).toEqual([
+      change,
+    ]);
+  });
+});
+
+// PBI-32 (32.1 sends it, 32.4 reads it): a penalty or bonus line an admin corrected keeps what
+// Finalize froze and why it changed, for the creator's "Disesuaikan Admin" (AC 3, 10).
+describe("toInvoiceBreakdown with corrected lines", () => {
+  const CORRECTION = { systemAmount: 150000, reason: "Telat karena server down", correctedAt: "2026-11-25T03:00:00Z" };
+
+  function corrected(correction: unknown) {
+    const { penalty, performanceBonus } = RAW_RANGGA_DETAIL.components;
+    return toInvoiceBreakdown({
+      ...RAW_RANGGA_DETAIL,
+      components: {
+        ...RAW_RANGGA_DETAIL.components,
+        penalty: { ...penalty, lines: [{ ...penalty.lines[0], amount: 0, correction }] },
+        performanceBonus: { ...performanceBonus, lines: [{ ...performanceBonus.lines[0], correction }] },
+      },
+    });
+  }
+
+  it("keeps the correction on a penalty line and a bonus line, and the amount that stands now", () => {
+    const breakdown = corrected({ ...CORRECTION, actorId: "admin-1" });
+
+    expect(breakdown.penalty.lines[0]).toMatchObject({ amount: 0, correction: CORRECTION });
+    expect(breakdown.bonus.lines[0]).toMatchObject({ correction: CORRECTION });
+  });
+
+  it("drops what the reader does not need, such as the admin's id", () => {
+    expect(corrected({ ...CORRECTION, actorId: "admin-1" }).penalty.lines[0].correction).toEqual(CORRECTION);
+  });
+
+  // AC 8: the history of each line, for Aktivitas, from both parts an admin can correct.
+  it("carries every correction and revert of the penalty and bonus lines for Aktivitas", () => {
+    const entry = { action: "corrected", oldAmount: 150000, newAmount: 0, reason: "Server down", at: "2026-11-25T03:00:00Z" };
+    const { penalty, performanceBonus } = RAW_RANGGA_DETAIL.components;
+    const breakdown = toInvoiceBreakdown({
+      ...RAW_RANGGA_DETAIL,
+      components: {
+        ...RAW_RANGGA_DETAIL.components,
+        penalty: { ...penalty, lines: [{ ...penalty.lines[0], corrections: [entry] }] },
+        performanceBonus: {
+          ...performanceBonus,
+          lines: [{ ...performanceBonus.lines[0], corrections: [{ ...entry, at: "2026-11-26T03:00:00Z" }] }],
+        },
+      },
+    });
+
+    expect(breakdown.lineChanges?.map((change) => [change.part, change.at])).toEqual([
+      ["penalty", "2026-11-25T03:00:00Z"],
+      ["bonus", "2026-11-26T03:00:00Z"],
+    ]);
+  });
+
+  it("reads a line at its system amount as not corrected", () => {
+    expect(toInvoiceBreakdown(RAW_RANGGA_DETAIL).penalty.lines[0]).not.toHaveProperty("correction");
+  });
+
+  // A broken correction costs its label, not the page.
+  it.each([null, "x", {}, { ...CORRECTION, systemAmount: "150000" }, { ...CORRECTION, reason: 3 }, { ...CORRECTION, correctedAt: "nanti" }])(
+    "reads no correction from %j",
+    (correction) => {
+      expect(corrected(correction).penalty.lines[0]).not.toHaveProperty("correction");
+    },
+  );
 });

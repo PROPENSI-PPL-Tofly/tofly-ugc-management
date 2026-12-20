@@ -1,4 +1,10 @@
+import { reportConfigurationChange } from '../monitoring/security-events.js';
 import { DeadlineBufferService } from './deadline-buffer.service.js';
+
+vi.mock('../monitoring/security-events.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  reportConfigurationChange: vi.fn(),
+}));
 
 const SUPER_ADMIN = 'aaaaaaaa-0000-4000-8000-000000000001';
 
@@ -74,6 +80,18 @@ describe('DeadlineBufferService (SCRUM-298)', () => {
   });
 
   describe('replace', () => {
+    // An empty statement would "lock" nothing and let two saves read the same old value.
+    it('takes the transaction-scoped advisory lock on the buffer', async () => {
+      await service.replace(5, SUPER_ADMIN);
+
+      const [[sql]] = tx.$executeRaw.mock.calls as unknown as [
+        [TemplateStringsArray],
+      ];
+      expect(sql.join('')).toBe(
+        "select pg_advisory_xact_lock(hashtext('deadline_buffer'))",
+      );
+    });
+
     // OWASP A08:2025, A09:2025: one save at a time, so each entry's old value is what the save
     // before it wrote, and the entry lands in the same transaction as the change.
     it('locks, reads, writes and records the change in one transaction', async () => {
@@ -138,6 +156,44 @@ describe('DeadlineBufferService (SCRUM-298)', () => {
       await expect(service.replace(5, SUPER_ADMIN)).rejects.toThrow(
         'audit down',
       );
+    });
+  });
+
+  // Every creator's future deadlines move with the buffer, so Sentry hears of each change that
+  // committed, naming only the Super Admin's id: the days stay in Log Aktivitas (OWASP A09:2025).
+  describe('telling Sentry about a change', () => {
+    it('reports a committed change once, with the Super Admin id only', async () => {
+      await service.replace(5, SUPER_ADMIN);
+
+      expect(reportConfigurationChange).toHaveBeenCalledExactlyOnceWith(
+        'deadline_buffer.changed',
+        { userId: SUPER_ADMIN },
+      );
+      expect(
+        vi.mocked(reportConfigurationChange).mock.invocationCallOrder[0],
+      ).toBeGreaterThan(audit.recordBy.mock.invocationCallOrder[0]);
+    });
+
+    it('reports a change behind the local development stand-in with no user', async () => {
+      await service.replace(5, undefined);
+
+      expect(reportConfigurationChange).toHaveBeenCalledExactlyOnceWith(
+        'deadline_buffer.changed',
+        { userId: undefined },
+      );
+    });
+
+    it('reports nothing when the buffer stays the same', async () => {
+      await service.replace(7, SUPER_ADMIN);
+
+      expect(reportConfigurationChange).not.toHaveBeenCalled();
+    });
+
+    it('reports nothing when the save rolls back', async () => {
+      audit.recordBy.mockRejectedValue(new Error('audit down'));
+
+      await expect(service.replace(5, SUPER_ADMIN)).rejects.toThrow();
+      expect(reportConfigurationChange).not.toHaveBeenCalled();
     });
   });
 });

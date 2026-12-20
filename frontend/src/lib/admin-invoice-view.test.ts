@@ -110,6 +110,23 @@ describe("adminInvoiceView", () => {
   });
 });
 
+// SCRUM-334: the shared header reads the original end; the reason stays on the admin's row.
+describe("adminInvoiceView for a contract ended early", () => {
+  it("carries the end the contract had before it was ended early, and not why", () => {
+    const view = adminInvoiceView(
+      { ...ROW, earlyEnd: { originalEndDate: "2026-12-31", reason: "fraud" } },
+      BREAKDOWN,
+    );
+
+    expect(view.originalEndDate).toBe("2026-12-31");
+    expect(JSON.stringify(view)).not.toContain("fraud");
+  });
+
+  it("carries no original end on a contract that runs its course", () => {
+    expect(adminInvoiceView(ROW, BREAKDOWN)).not.toHaveProperty("originalEndDate");
+  });
+});
+
 describe("adminTotalLabel", () => {
   it.each([
     ["accruing", "Total Sementara"],
@@ -239,5 +256,22 @@ describe("adminTotalLabel for an invoice an early end cancelled", () => {
   it("says the total is not paid, and adds no note that it may still change", () => {
     expect(adminTotalLabel("cancelled")).toBe("Dibatalkan, tidak dibayar");
     expect(adminTotalNote("cancelled")).toBeNull();
+  });
+});
+
+// PBI-32 (32.4): the admin's Aktivitas tells the adjustments' edits and deletes too (AC 8).
+describe("adminInvoiceView with adjustment changes", () => {
+  it("hands them on from the breakdown", () => {
+    const change = {
+      id: "a1",
+      action: "deleted" as const,
+      oldAmount: 200000,
+      newAmount: null,
+      reason: "Bonus event",
+      actorName: "Rina",
+      createdAt: "2026-11-25T03:00:00Z",
+    };
+
+    expect(adminInvoiceView(ROW, { ...BREAKDOWN, adjustmentChanges: [change] }).adjustmentChanges).toEqual([change]);
   });
 });

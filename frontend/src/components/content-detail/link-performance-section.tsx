@@ -327,7 +327,7 @@ export function LinkPerformanceSection({
   syncLink = syncLinkPerformance,
   onChanged,
   editingLink = null,
-  onEditLink = () => undefined,
+  onEditLink,
   renderLinkForm,
 }: Readonly<{
   contentId: string;

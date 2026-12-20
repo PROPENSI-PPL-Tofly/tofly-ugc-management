@@ -1,10 +1,13 @@
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/shell/app-shell";
 import { DeadlineAgenda } from "@/components/dashboard/deadline-agenda";
+import { ProgressCards, ProgressCardsFailed } from "@/components/dashboard/progress-cards";
 import { StatCards } from "@/components/dashboard/stat-cards";
 import { buttonClasses } from "@/components/ui/button-classes";
 import { contractLastDay, contractLastDayLabel, nearestDeadlineLabel } from "@/lib/creator-dashboard";
 import { fetchCreatorDashboard, type CreatorDashboard } from "@/lib/creator-dashboard.server";
+import type { CreatorDashboardCards } from "@/lib/creator-dashboard-cards";
+import { fetchCreatorDashboardCards } from "@/lib/creator-dashboard-cards.server";
 import { CREATOR_INVOICES_PATH } from "@/lib/creator-invoice";
 import { fetchMyInvoices } from "@/lib/creator-invoice.server";
 import { jakartaDay } from "@/lib/format";
@@ -47,6 +50,18 @@ async function loadLastDay(): Promise<string | null> {
   }
 }
 
+/**
+ * The progress and earnings cards (PBI-24, 24.4), or null when they cannot be read: that costs the
+ * dashboard these two cards, never the task cards or the agenda (OWASP A10:2025).
+ */
+async function loadCards(): Promise<CreatorDashboardCards | null> {
+  try {
+    return await fetchCreatorDashboardCards();
+  } catch {
+    return null;
+  }
+}
+
 function LoadFailed({ signedOut }: Readonly<{ signedOut: boolean }>) {
   return (
     <div role="alert" className="px-5 py-14 text-center">
@@ -74,13 +89,14 @@ function LoadFailed({ signedOut }: Readonly<{ signedOut: boolean }>) {
 }
 
 /**
- * The creator dashboard (PBI-7, subtask 7.3): how many tasks wait on the creator, per status,
+ * The creator dashboard (PBI-7, subtask 7.3): above all, content sent against quota and the earnings
+ * estimate this period (PBI-24, 24.4); then how many tasks wait on the creator, per status,
  * and how close the nearest deadline is; under the cards, what is overdue and what falls due in
  * the next 14 days. A failed load shows a message, never cards of zeros that would claim there
  * is nothing to do.
  */
 export default async function CreatorDashboardPage() {
-  const [loaded, lastDay] = await Promise.all([load(), loadLastDay()]);
+  const [loaded, lastDay, cards] = await Promise.all([load(), loadLastDay(), loadCards()]);
   // Followed, never worked around: the backend decides; the page only goes where it allows
   // (OWASP A01). Outside load()'s try, since redirect() works by throwing.
   if (loaded.kind === "payments_only") redirect(CREATOR_INVOICES_PATH);
@@ -91,6 +107,7 @@ export default async function CreatorDashboardPage() {
       {loaded.kind === "ok" ? (
         <>
           {lastDay ? <p className="mb-4 text-[13px] text-muted">{contractLastDayLabel(lastDay)}</p> : null}
+          {cards ? <ProgressCards cards={cards} /> : <ProgressCardsFailed />}
           <StatCards
             counts={loaded.dashboard.counts}
             nearestDeadline={nearestDeadlineLabel(loaded.dashboard.nearestDeadline, now)}

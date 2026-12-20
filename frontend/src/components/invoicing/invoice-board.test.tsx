@@ -90,10 +90,10 @@ describe("InvoiceBoard", () => {
 
     expect(screen.getByRole("table")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Fixed Rate Rangga Pratama: Rp500.000, lihat rincian" }),
+      screen.getByRole("button", { name: "Fixed Rate Rangga Pratama · Periode 1: Rp500.000, lihat rincian" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Bonus Rangga Pratama: Menunggu data, lihat rincian" }),
+      screen.getByRole("button", { name: "Bonus Rangga Pratama · Periode 1: Menunggu data, lihat rincian" }),
     ).toBeInTheDocument();
   });
 
@@ -102,7 +102,7 @@ describe("InvoiceBoard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Konten Tambahan Rangga Pratama/ }));
 
-    expect(screen.getByRole("dialog")).toHaveAccessibleName("Fee Konten Tambahan · Rangga Pratama");
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Fee Konten Tambahan · Rangga Pratama · Periode 1");
     expect(await screen.findByRole("list")).toHaveTextContent("Evg_1_Rangga");
     expect(load).toHaveBeenCalledWith("creator-rangga", ROW.contractId);
   });
@@ -119,7 +119,7 @@ describe("InvoiceBoard", () => {
 
   it("confirms a move made in Rincian with a toast and reads the invoices again", async () => {
     render(<InvoiceBoard rows={[ROW]} />);
-    fireEvent.click(screen.getByRole("button", { name: "Rangga Pratama" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rangga Pratama · Periode 1" }));
     fireEvent.click(await screen.findByRole("button", { name: "+ Tambah Penyesuaian" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Nominal (Rp)" }), { target: { value: "50000" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Alasan" }), { target: { value: "Ongkir" } });
@@ -163,7 +163,7 @@ describe("InvoiceBoard", () => {
     render(<InvoiceBoard rows={[ROW]} />);
 
     expect(screen.queryByRole("button", { name: /^Rincian/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Rangga Pratama" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rangga Pratama · Periode 1" }));
 
     expect(await screen.findByRole("dialog", { name: "Rincian Invoice" })).toBeInTheDocument();
   });
@@ -191,7 +191,7 @@ describe("InvoiceBoard", () => {
 
       const button = screen.getByRole("button", { name: "Unduh Terpilih" });
       expect(button).toBeDisabled();
-      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama · Periode 1" }));
       expect(screen.getByRole("button", { name: "Unduh Terpilih (1)" })).toBeEnabled();
       fireEvent.click(screen.getByRole("checkbox", { name: "Pilih semua di halaman ini" }));
       expect(screen.getByRole("button", { name: "Unduh Terpilih (2)" })).toBeEnabled();
@@ -201,8 +201,8 @@ describe("InvoiceBoard", () => {
       download.mockResolvedValue(okResponse());
       render(<InvoiceBoard rows={[ROW, PAID]} />);
 
-      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama" }));
-      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Hana Safira" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama · Periode 1" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Hana Safira · Periode 1" }));
       fireEvent.click(screen.getByRole("button", { name: "Unduh Terpilih (2)" }));
 
       expect(
@@ -226,7 +226,7 @@ describe("InvoiceBoard", () => {
       download.mockResolvedValue(okResponse());
       render(<InvoiceBoard rows={[ROW, PAID]} />);
 
-      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Hana Safira" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Hana Safira · Periode 1" }));
       fireEvent.click(screen.getByRole("button", { name: "Unduh Terpilih (1)" }));
 
       expect(
@@ -241,7 +241,7 @@ describe("InvoiceBoard", () => {
     it("downloads nothing when every ticked invoice is skipped, and names them", async () => {
       render(<InvoiceBoard rows={[ROW, PAID]} />);
 
-      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama · Periode 1" }));
       fireEvent.click(screen.getByRole("button", { name: "Unduh Terpilih (1)" }));
 
       expect(await screen.findByText("Tidak ada invoice yang bisa diunduh.")).toBeInTheDocument();
@@ -258,7 +258,7 @@ describe("InvoiceBoard", () => {
       download.mockResolvedValue(okResponse());
       render(<InvoiceBoard rows={[ROW]} />);
 
-      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Pilih Rangga Pratama · Periode 1" }));
       fireEvent.click(screen.getByRole("button", { name: "Unduh Terpilih (1)" }));
       const notice = await screen.findByRole("status", { name: "Pemberitahuan ekspor" });
       fireEvent.click(notice.querySelector("button")!);

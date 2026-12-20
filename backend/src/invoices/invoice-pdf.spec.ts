@@ -154,6 +154,18 @@ describe('invoicePdfModel (AC 2)', () => {
     ]);
   });
 
+  it('leaves out a fee or lateness the snapshot does not carry', () => {
+    const snapshot = {
+      ...SNAPSHOT,
+      additionalContent: { amount: 300_000, status: 'calculated' as const, lines: [line('NoFee', 300_000)] },
+      penalty: { amount: 25_000, status: 'calculated' as const, lines: [line('NoDays', 25_000, { chargedDays: 1 })] },
+    };
+    const { components } = invoicePdfModel({ ...DATA, snapshot });
+
+    expect(components[1].lines).toEqual([{ name: 'NoFee', detail: null, amount: 'Rp300.000' }]);
+    expect(components[3].lines).toEqual([{ name: 'NoDays', detail: null, amount: '-Rp25.000' }]);
+  });
+
   // Agreed 25 Nov 2026: a line worth nothing (a late Specific, a link with no data or below
   // Tier 1) only lengthens the page; the screen keeps it.
   it('leaves out every content line that earned nothing', () => {
@@ -267,6 +279,14 @@ describe('receiptPdfModel', () => {
     expect(model.footer).toBe('TOF-RCP-202610-004');
   });
 
+  // The service asks for a receipt of a paid invoice only, so this is a guard, not a real case.
+  it('writes a dash for a receipt number it does not have', () => {
+    const unnumbered = receiptPdfModel({ ...DATA, receiptNumber: null });
+
+    expect(unnumbered.meta[0]).toEqual(['Nomor receipt', '-']);
+    expect(unnumbered.footer).toBe('-');
+  });
+
   it('writes a dash for a proof day it does not have', () => {
     expect(receiptPdfModel({ ...DATA, proofUploadedAt: null }).meta).toContainEqual([
       'Metode pembayaran',
@@ -291,6 +311,12 @@ describe('rendering (AC 3)', () => {
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     // A4 is 595.28 x 841.89 points, width before height for portrait.
     expect(pdf.toString('latin1')).toMatch(/\/MediaBox \[0 0 595\.28 841\.89\]/);
+  });
+
+  it('renders an invoice with no adjustments, leaving their rows out', async () => {
+    const pdf = await renderInvoicePdf({ ...DATA, snapshot: { ...SNAPSHOT, adjustments: [] } });
+
+    expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
   });
 
   it('flows onto more pages when the lines do not fit one', async () => {

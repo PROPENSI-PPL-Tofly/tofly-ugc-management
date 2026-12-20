@@ -49,10 +49,12 @@ export function CreatorInvoices({ invoices }: Readonly<{ invoices: readonly Crea
         <InvoiceMove
           action={action}
           contractId={invoice.contractId}
+          version={invoice.version}
           onDone={(message) => {
             show(message);
             readAgain();
           }}
+          onStale={readAgain}
         />
       );
     };

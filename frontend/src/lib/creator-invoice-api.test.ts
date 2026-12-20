@@ -49,6 +49,35 @@ describe("toCreatorInvoices", () => {
     expect(only(RAW_MY_RUNNING)).not.toHaveProperty("endedEarly");
   });
 
+  // SCRUM-334: Pembayaran says when the contract would have ended, as the prototype shows.
+  it("reads the end a contract ended early replaced", () => {
+    const ended = {
+      ...RAW_MY_RUNNING,
+      contract: { ...RAW_MY_RUNNING.contract, endedEarly: true, originalEndDate: "2026-12-31" },
+    } as RawCreatorInvoice;
+
+    expect(only(ended).originalEndDate).toBe("2026-12-31");
+  });
+
+  it.each([
+    { endedEarly: true, originalEndDate: "31 Des 2026" },
+    { originalEndDate: "2026-12-31" },
+  ])("reads no original end from %j", (early) => {
+    const ended = { ...RAW_MY_RUNNING, contract: { ...RAW_MY_RUNNING.contract, ...early } } as RawCreatorInvoice;
+
+    expect(only(ended)).not.toHaveProperty("originalEndDate");
+  });
+
+  // OWASP A01: the backend never sends the creator a reason; were one sent, it is not carried.
+  it("carries no reason beside the original end", () => {
+    const leaky = {
+      ...RAW_MY_RUNNING,
+      contract: { ...RAW_MY_RUNNING.contract, endedEarly: true, originalEndDate: "2026-12-31", endReason: "fraud" },
+    } as unknown as RawCreatorInvoice;
+
+    expect(JSON.stringify(only(leaky))).not.toContain("fraud");
+  });
+
   it("dates each step the invoice has reached: Final by its snapshot, Bukti Bayar by the proof's upload", () => {
     expect(only(RAW_MY_PAID).reachedAt).toEqual({
       finalized: "2026-09-02T02:00:00Z",
@@ -236,5 +265,38 @@ describe("isRawCreatorInvoices", () => {
     ["components missing altogether", { items: [{ ...RAW_MY_RUNNING, components: null }] }],
   ])("refuses %s, which the page could not render", (_, body) => {
     expect(isRawCreatorInvoices(body)).toBe(false);
+  });
+});
+
+// PBI-32 (32.4): the creator sees every edit and delete of an adjustment too (AC 8), with no admin named.
+describe("toCreatorInvoices with adjustment changes", () => {
+  it("reads them for the creator's Aktivitas", () => {
+    const change = {
+      id: "a1",
+      action: "updated",
+      oldAmount: 200000,
+      newAmount: 150000,
+      reason: "Salah hitung",
+      createdAt: "2026-11-25T03:00:00Z",
+    };
+
+    expect(only({ ...RAW_MY_RUNNING, adjustmentChanges: [change] }).adjustmentChanges).toEqual([
+      { ...change, actorName: null },
+    ]);
+  });
+
+  it("reads none from an answer that sends none", () => {
+    expect(only(RAW_MY_RUNNING).adjustmentChanges).toEqual([]);
+  });
+});
+
+// PBI-32 (32.4): the version the creator opened, sent back with the acknowledgement (AC 11).
+describe("toCreatorInvoices, the invoice's version", () => {
+  it("reads the version the API sends", () => {
+    expect(only({ ...RAW_MY_RUNNING, version: 4 }).version).toBe(4);
+  });
+
+  it.each([undefined, "4", -1, 1.5])("reads no version from %j", (version) => {
+    expect(only({ ...RAW_MY_RUNNING, version }).version).toBeUndefined();
   });
 });

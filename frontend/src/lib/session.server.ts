@@ -4,6 +4,7 @@
 import { cache } from "react";
 import type { Role } from "./session";
 import { appSessionCookieHeader } from "./session-cookie";
+import { withoutTrailingSlashes } from "./trailing-slash";
 
 export type { Role };
 
@@ -16,10 +17,6 @@ export interface Session {
 
 function nameOf(raw: unknown): string | null {
   return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : null;
-}
-
-function withoutTrailingSlash(url: string): string {
-  return url.replace(/\/+$/, "");
 }
 
 // Who is signed in, or null when nobody is: no session cookie, or one the backend refuses
@@ -35,7 +32,7 @@ export const currentSession = cache(async (): Promise<Session | null> => {
     throw new Error("BACKEND_URL is not configured");
   }
 
-  const response = await fetch(`${withoutTrailingSlash(backendUrl)}/auth/session`, {
+  const response = await fetch(`${withoutTrailingSlashes(backendUrl)}/auth/session`, {
     cache: "no-store",
     headers: { cookie },
   });

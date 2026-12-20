@@ -7,11 +7,13 @@
 // older than finalizedTotal adds them up; everything else shows what the admin froze as it came.
 
 import { ADMIN_LABEL } from "./admin-actor";
+import { adjustmentChangeEvents, type AdjustmentChange } from "./adjustment-change";
 import type { AdjustmentLine } from "./invoice-adjustment";
 import { INVOICE_STATUS_LABELS, type InvoiceStatus } from "./invoice";
 import type { InvoiceBreakdown } from "./invoice-breakdown";
 import { formatDate, formatRupiah, jakartaDay } from "./format";
 import { rateChangeEvents, type RateChange } from "./rate-change";
+import { lineChangeEvents } from "./line-change";
 import type { Role } from "./session";
 
 /** The page's own address. */
@@ -59,6 +61,11 @@ export interface CreatorInvoice {
   notStarted: boolean;
   /** Only on a contract ended early (PBI-37): periodEnd is then its last day. */
   endedEarly?: true;
+  /**
+   * The end the contract had before it was ended early, "YYYY-MM-DD" (SCRUM-334). Never why: the
+   * reason is the admin's alone (OWASP A01).
+   */
+  originalEndDate?: string;
   status: InvoiceStatus;
   fixedAmount: number;
   extraAmount: number;
@@ -77,6 +84,18 @@ export interface CreatorInvoice {
   comments: InvoiceComment[];
   /** Every change of the fixed rate while the invoice ran (PBI-16). */
   rateChanges?: RateChange[];
+  /** Every edit and delete of an adjustment (PBI-32, 32.4). */
+  adjustmentChanges?: AdjustmentChange[];
+  /**
+   * Which version of the invoice is on screen (PBI-32, 32.4): sent back with the acknowledgement,
+   * so a total an admin changed after it was opened is never acknowledged (AC 11).
+   */
+  version?: number;
+}
+
+/** A version the API would take: a whole number, zero or more. */
+export function isInvoiceVersion(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
 /** A failed read of the creator's invoices, with the HTTP status that says why. */
@@ -283,9 +302,43 @@ function totalAtFinalize(invoice: CreatorInvoice, at: string): string {
 }
 
 /** An adjustment's line in the prototype's words, its minus right against the Rp. */
-function adjustmentText({ actorName, reason, amount }: AdjustmentLine): string {
+function adjustmentText({ actorName, reason, amount }: Pick<AdjustmentLine, "actorName" | "reason" | "amount">): string {
   const moved = amount < 0 ? `−${formatRupiah(-amount)}` : `+${formatRupiah(amount)}`;
   return `${actorName ?? ADMIN_LABEL} menambah penyesuaian: ${reason} (${moved})`;
+}
+
+/**
+ * The "added" line of every adjustment, in the words it was added with (AC 8). An edit rewrites
+ * the adjustment and a delete takes it away, so its first change keeps the first amount and
+ * reason, and a delete keeps when it was added. A change recorded before those were kept leaves
+ * today's words, and a deleted adjustment without its date has no line of its own to give.
+ */
+function addedAdjustments(invoice: CreatorInvoice): ActivityEntry[] {
+  const changes = invoice.adjustmentChanges ?? [];
+  const firstChange = (id: string) => changes.find((change) => change.adjustmentId === id);
+  const entry = (id: string, at: string, words: Parameters<typeof adjustmentText>[0]): ActivityEntry => {
+    const first = firstChange(id);
+    const original =
+      first?.oldReason == null ? words : { ...words, amount: first.oldAmount, reason: first.oldReason };
+    return { kind: "event", id, text: adjustmentText(original), at };
+  };
+
+  const live = invoice.adjustments.map((adjustment) => entry(adjustment.id, adjustment.createdAt, adjustment));
+  const gone = changes.flatMap((change) =>
+    change.action === "deleted" &&
+    change.adjustmentId &&
+    change.adjustmentCreatedAt &&
+    !invoice.adjustments.some((adjustment) => adjustment.id === change.adjustmentId)
+      ? [
+          entry(change.adjustmentId, change.adjustmentCreatedAt, {
+            actorName: undefined,
+            reason: change.reason,
+            amount: change.oldAmount,
+          }),
+        ]
+      : [],
+  );
+  return [...live, ...gone];
 }
 
 /**
@@ -306,12 +359,7 @@ export function invoiceActivity(
     const text = typeof words === "string" ? words : words(actingAdmin(invoice, step), totalAtFinalize(invoice, at));
     return [{ kind: "event" as const, id: step, text, at }];
   });
-  const adjustments: ActivityEntry[] = invoice.adjustments.map((adjustment) => ({
-    kind: "event",
-    id: adjustment.id,
-    text: adjustmentText(adjustment),
-    at: adjustment.createdAt,
-  }));
+  const adjustments = addedAdjustments(invoice);
   const comments: ActivityEntry[] = invoice.comments.map((comment) => ({
     kind: "comment",
     id: comment.id,
@@ -321,7 +369,14 @@ export function invoiceActivity(
   }));
 
   // A stable sort keeps this order among entries of the same moment: every step ahead of a comment.
-  return [...events, ...adjustments, ...rateChangeEvents(invoice.rateChanges), ...comments].sort(
+  return [
+    ...events,
+    ...adjustments,
+    ...rateChangeEvents(invoice.rateChanges),
+    ...adjustmentChangeEvents(invoice.adjustmentChanges),
+    ...lineChangeEvents(invoice.breakdown.lineChanges),
+    ...comments,
+  ].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at),
   );
 }
@@ -332,5 +387,7 @@ export const CREATOR_REFUSALS = {
   FORBIDDEN: "Akses ditolak",
   INVOICE_NOT_FOUND: "Invoice tidak ditemukan.",
   INVALID_INVOICE_TRANSITION: "Status invoice sudah berubah. Muat ulang halaman untuk melihat status terbaru.",
+  // PBI-32 (32.4, AC 11): an admin changed the invoice after the creator opened it.
+  INVOICE_CHANGED: "Invoice baru saja diubah Admin. Cek lagi sebelum konfirmasi.",
   GENERIC: "Permintaan tidak dapat diproses. Coba lagi.",
 } as const;
