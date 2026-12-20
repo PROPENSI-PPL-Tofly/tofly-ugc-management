@@ -14,6 +14,7 @@ import {
   INVOICE_EXPORT_READER,
   InvoiceExportService,
 } from './invoice-export.service.js';
+import { INVOICE_LEDGER_REPOSITORY } from './invoice-ledger.repository.js';
 import { INVOICE_ROSTER_REPOSITORY } from './invoice-roster.repository.js';
 import { INVOICE_STATUS_SOURCE } from './invoice-status.js';
 import { InvoicesController } from './invoices.controller.js';
@@ -24,6 +25,7 @@ import { LAST_SYNC } from './last-sync.js';
 import { PerformanceLastSync } from './performance-last-sync.adapter.js';
 import { PersistedInvoiceStatusSource } from './persisted-invoice-status.source.js';
 import { PrismaInvoiceExportReader } from './prisma-invoice-export.reader.js';
+import { PrismaInvoiceLedgerRepository } from './prisma-invoice-ledger.repository.js';
 import { PrismaInvoiceRosterRepository } from './prisma-invoice-roster.repository.js';
 import { RATE_FORMULA_SOURCE } from './rate-formula.js';
 import { StoredRateFormulaSource } from './stored-rate-formula.source.js';
@@ -39,6 +41,11 @@ import { StoredRateFormulaSource } from './stored-rate-formula.source.js';
     {
       provide: INVOICE_ROSTER_REPOSITORY,
       useClass: PrismaInvoiceRosterRepository,
+    },
+    // The invoices an admin has saved, with their adjustments, read for the views (Repository).
+    {
+      provide: INVOICE_LEDGER_REPOSITORY,
+      useClass: PrismaInvoiceLedgerRepository,
     },
     // The admin's adjustments and finalizing (PBI-12), for this module's admin-only controller.
     // Not exported: the creator's routes that import this module cannot inject them.

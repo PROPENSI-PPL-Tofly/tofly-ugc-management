@@ -6,7 +6,7 @@ import {
 
 describe('PrismaInvoiceRosterRepository', () => {
   const prisma = {
-    creators: { findMany: vi.fn() },
+    creators: { findMany: vi.fn(), findUnique: vi.fn() },
     contents: { findMany: vi.fn() },
   };
   const repository = new PrismaInvoiceRosterRepository(
@@ -66,6 +66,42 @@ describe('PrismaInvoiceRosterRepository', () => {
 
       // Assert
       expect(result).toBe(rows);
+    });
+  });
+
+  describe('creator', () => {
+    it("reads one creator with their contracts and the invoice columns only, by the creator's id", async () => {
+      // Act
+      await repository.creator('creator-1');
+
+      // Assert
+      expect(prisma.creators.findUnique).toHaveBeenCalledExactlyOnceWith({
+        where: { id: 'creator-1' },
+        select: INVOICE_SELECT,
+      });
+    });
+
+    it('answers the row as the database gives it', async () => {
+      // Arrange
+      const row = { id: 'creator-1' };
+      prisma.creators.findUnique.mockResolvedValue(row);
+
+      // Act
+      const result = await repository.creator('creator-1');
+
+      // Assert
+      expect(result).toBe(row);
+    });
+
+    it('answers null for a creator that does not exist', async () => {
+      // Arrange
+      prisma.creators.findUnique.mockResolvedValue(null);
+
+      // Act
+      const result = await repository.creator('nobody');
+
+      // Assert
+      expect(result).toBeNull();
     });
   });
 

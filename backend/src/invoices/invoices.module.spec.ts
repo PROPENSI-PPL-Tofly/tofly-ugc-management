@@ -20,7 +20,9 @@ import { PerformanceSyncModule } from '../performance/sync/performance-sync.modu
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LAST_SYNC } from './last-sync.js';
 import { PerformanceLastSync } from './performance-last-sync.adapter.js';
+import { INVOICE_LEDGER_REPOSITORY } from './invoice-ledger.repository.js';
 import { INVOICE_ROSTER_REPOSITORY } from './invoice-roster.repository.js';
+import { PrismaInvoiceLedgerRepository } from './prisma-invoice-ledger.repository.js';
 import { PrismaInvoiceRosterRepository } from './prisma-invoice-roster.repository.js';
 
 describe('InvoicesModule', () => {
@@ -78,6 +80,15 @@ describe('InvoicesModule', () => {
     ).toContainEqual({
       provide: INVOICE_ROSTER_REPOSITORY,
       useClass: PrismaInvoiceRosterRepository,
+    });
+  });
+
+  it('reads the saved invoices and their adjustments through the Prisma ledger repository', () => {
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvoicesModule),
+    ).toContainEqual({
+      provide: INVOICE_LEDGER_REPOSITORY,
+      useClass: PrismaInvoiceLedgerRepository,
     });
   });
 
