@@ -1,4 +1,11 @@
-import { EARLY_END_LABEL, earlyEndReasonLabel, earlyEndSentence, readEarlyEnd } from "./early-end-display";
+import {
+  cancelledEarlyEndNote,
+  EARLY_END_LABEL,
+  earlyEndPeriodNote,
+  earlyEndReasonLabel,
+  earlyEndSentence,
+  readEarlyEnd,
+} from "./early-end-display";
 
 // PBI-37, 37.3: what the admin views show of a contract ended early, read from the API's own
 // earlyEnd object (37.1) and never guessed from the dates.
@@ -71,6 +78,32 @@ describe("earlyEndSentence", () => {
     expect(earlyEndSentence(null, { originalEndDate: "2026-12-31", reason: null })).toBe(
       "Berakhir lebih awal pada —, semula 31 Des 2026.",
     );
+  });
+});
+
+// SCRUM-334: the payment detail under the period line, as the prototype words it for both roles.
+describe("earlyEndPeriodNote", () => {
+  it("names the end the contract had before it was ended early", () => {
+    expect(earlyEndPeriodNote("2026-12-31")).toBe("Berakhir lebih awal, semula 31 Des 2026");
+  });
+
+  it("never moves a day across midnight", () => {
+    expect(earlyEndPeriodNote("2027-01-01")).toBe("Berakhir lebih awal, semula 1 Jan 2027");
+  });
+});
+
+// SCRUM-334: the admin's cancelled invoice says why it is not paid, as the prototype words it.
+describe("cancelledEarlyEndNote", () => {
+  it.each([
+    ["violation", "Tidak dibayar karena kontrak diakhiri lebih awal (Pelanggaran Kontrak)."],
+    ["fraud", "Tidak dibayar karena kontrak diakhiri lebih awal (Fraud)."],
+    ["other", "Tidak dibayar karena kontrak diakhiri lebih awal (Lainnya)."],
+  ] as const)("names a %s reason in the form's words", (reason, note) => {
+    expect(cancelledEarlyEndNote(reason)).toBe(note);
+  });
+
+  it("says nothing of its own when the reason cannot be named", () => {
+    expect(cancelledEarlyEndNote(null)).toBeNull();
   });
 });
 

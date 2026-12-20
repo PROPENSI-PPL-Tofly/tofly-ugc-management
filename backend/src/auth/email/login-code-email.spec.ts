@@ -22,4 +22,17 @@ describe('loginCodeEmail', () => {
   it('warns the reader never to share the code', () => {
     expect(message.text).toContain('Jangan bagikan kode ini');
   });
+
+  // The whole body, line by line, so a lost line, blank line or line break shows up.
+  it('reads as the code, its lifetime and warning, then what to do if it was not asked for', () => {
+    expect(message.text).toBe(
+      [
+        'Kode masuk Tofly kamu: 012345',
+        '',
+        'Kode ini berlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.',
+        '',
+        'Kalau kamu tidak meminta kode ini, abaikan saja email ini.',
+      ].join('\n'),
+    );
+  });
 });

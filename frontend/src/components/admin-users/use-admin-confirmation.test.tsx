@@ -267,20 +267,17 @@ describe("one confirmation for the whole page", () => {
   });
 });
 
-describe("a confirmation whose end the backend did not say clearly", () => {
+describe("the confirmation's window", () => {
   beforeEach(() => {
     vi.mocked(requestConfirmation).mockReset();
     vi.mocked(verifyConfirmation).mockReset();
   });
 
-  it("still covers the next change for the usual fifteen minutes", async () => {
+  // A backend answer without a readable end still opens the 15 minutes AC 11 promises.
+  it("holds a confirmation for 15 minutes when the backend's end is not a date", async () => {
     codeIsSent("not a date");
     const run = vi.fn();
-    render(
-      <AdminConfirmationProvider>
-        <Harness run={run} />
-      </AdminConfirmationProvider>,
-    );
+    render(<Harness run={run} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Ubah peran" }));
     await typeCode("123456");

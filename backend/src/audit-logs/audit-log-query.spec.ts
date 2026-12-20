@@ -105,6 +105,43 @@ describe('checkAuditLogQuery (SCRUM-296)', () => {
     });
   });
 
+  // SCRUM-297 shows the 400's message, so each refusal names the filter and what it takes.
+  describe('names the filter it refuses and what that filter takes', () => {
+    it.each([
+      [{}, 0, 'page must be 1 or greater'],
+      [
+        { from: '2026-11-03', to: '2026-11-01' },
+        1,
+        'from must not be after to',
+      ],
+      [{ from: '3 Nov' }, 1, 'from must be a day written as YYYY-MM-DD'],
+      [{ to: '3 Nov' }, 1, 'to must be a day written as YYYY-MM-DD'],
+      [{ actor: 'admin' }, 1, 'actor must be a user id or system'],
+      [
+        { category: 'audit' },
+        1,
+        'category must be one of akses_admin, creator_kontrak, invoice_pembayaran, pengaturan',
+      ],
+      [{ action: 'deleted' }, 1, 'action must be a Log Aktivitas action'],
+      [{ creator: 'system' }, 1, 'creator must be a creator id'],
+    ])('%o on page %i: %s', (query, page, message) => {
+      expect((refused(query, page) as BadRequestException).message).toBe(
+        message,
+      );
+    });
+
+    it.each(['actor', 'category', 'action', 'creator'])(
+      'names %s when it carries more than 50 values',
+      (name) => {
+        const values = Array.from({ length: 51 }, () => 'x').join(',');
+
+        expect(
+          (refused({ [name]: values }) as BadRequestException).message,
+        ).toBe(`${name} takes at most 50 values`);
+      },
+    );
+  });
+
   // A request cannot make the query carry thousands of values (OWASP A06:2025).
   describe('caps each filter at 50 values (OWASP A06:2025)', () => {
     const creators = (count: number) =>

@@ -245,3 +245,13 @@ describe("saveVideoLinks", () => {
     ).resolves.toEqual({ ok: false, message: SAVE_FAILED });
   });
 });
+
+describe("saveVideoLinks with a coded refusal that has no words", () => {
+  it("says the save failed and keeps the code when the refusal carries no message", async () => {
+    respond(answer(409, { code: "CONTENT_LOCKED" }));
+
+    await expect(
+      saveVideoLinks(CONTENT_ID, { added: [{ platform: "tiktok", url: TIKTOK_VIDEO }], replaced: [] }),
+    ).resolves.toEqual({ ok: false, message: SAVE_FAILED, code: "CONTENT_LOCKED" });
+  });
+});

@@ -165,6 +165,19 @@ describe('PrismaLoginCodeIssuer', () => {
       expect(stored.created_at).toEqual(new Date(NOW.getTime() + 1));
     });
 
+    it('keeps its own time and lifetime for the first request the email has made', async () => {
+      const { prisma, tx } = fakePrisma([]);
+      await new PrismaLoginCodeIssuer(prisma).issue(REQUEST);
+      expect(tx.login_codes.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            created_at: NOW,
+            expires_at: REQUEST.expiresAt,
+          }),
+        }),
+      );
+    });
+
     it('keeps its own time when it is already the latest', async () => {
       const stored = await storedAfter(new Date(NOW.getTime() - 1));
       expect(stored.created_at).toEqual(NOW);

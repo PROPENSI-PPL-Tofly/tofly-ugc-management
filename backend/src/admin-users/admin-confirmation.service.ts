@@ -20,6 +20,10 @@ import { generateLoginCode } from '../auth/email/login-code-generator.js';
 import type { LoginCodeHasher } from '../auth/email/login-code-hash.js';
 import { sameToken } from '../auth/google/callback.js';
 import type { EmailMessage, EmailSender } from '../email/email-sender.js';
+import {
+  reportDeliveryFailure,
+  reportSecurityEvent,
+} from '../monitoring/security-events.js';
 import { confirmSubject } from './confirmation-subjects.js';
 import { refuseOverHourlyLimit } from './request-limit.js';
 
@@ -131,11 +135,16 @@ export class AdminConfirmationService {
     const stored = await this.prisma.$transaction(async (tx) => {
       // One request at a time per Super Admin, so two at once cannot both take the last slot.
       await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${confirmSubject(userId)}))`;
-      await refuseOverHourlyLimit(
-        tx.admin_confirmation_codes,
-        { user_id: userId },
-        now,
-      );
+      try {
+        await refuseOverHourlyLimit(
+          tx.admin_confirmation_codes,
+          { user_id: userId },
+          now,
+        );
+      } catch (error) {
+        reportSecurityEvent('admin_confirmation.rate_limited', { userId });
+        throw error;
+      }
       return tx.admin_confirmation_codes.create({
         data: {
           user_id: userId,
@@ -149,7 +158,8 @@ export class AdminConfirmationService {
 
     try {
       await this.sender.send(confirmationEmail(user.email, code));
-    } catch {
+    } catch (error) {
+      reportDeliveryFailure('admin_confirmation', error);
       // The email layer has logged the failure; a code nobody received must not stay live. It is
       // marked used, not deleted, so the request still counts toward five an hour, sent or not,
       // as a sign-in code's does.
@@ -201,7 +211,10 @@ export class AdminConfirmationService {
 
     if (!sameToken(row.code_hash, this.hash(confirmSubject(userId), code))) {
       const left = attemptsLeft(taken[0].attempts);
-      if (left <= 0) throw expired();
+      if (left <= 0) {
+        reportSecurityEvent('admin_confirmation.locked_out', { userId });
+        throw expired();
+      }
       throw new UnprocessableEntityException({
         code: 'CONFIRMATION_WRONG',
         message: `Kode salah. Sisa ${left} percobaan.`,

@@ -110,6 +110,23 @@ describe("adminInvoiceView", () => {
   });
 });
 
+// SCRUM-334: the shared header reads the original end; the reason stays on the admin's row.
+describe("adminInvoiceView for a contract ended early", () => {
+  it("carries the end the contract had before it was ended early, and not why", () => {
+    const view = adminInvoiceView(
+      { ...ROW, earlyEnd: { originalEndDate: "2026-12-31", reason: "fraud" } },
+      BREAKDOWN,
+    );
+
+    expect(view.originalEndDate).toBe("2026-12-31");
+    expect(JSON.stringify(view)).not.toContain("fraud");
+  });
+
+  it("carries no original end on a contract that runs its course", () => {
+    expect(adminInvoiceView(ROW, BREAKDOWN)).not.toHaveProperty("originalEndDate");
+  });
+});
+
 describe("adminTotalLabel", () => {
   it.each([
     ["accruing", "Total Sementara"],

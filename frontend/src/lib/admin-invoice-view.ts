@@ -57,6 +57,8 @@ export function adminInvoiceView(row: InvoiceRow, breakdown: InvoiceBreakdown): 
     comments: [],
     rateChanges: breakdown.rateChanges,
     adjustmentChanges: breakdown.adjustmentChanges,
+    // The shared header reads only the date; the reason stays on the row, for the admin's notice.
+    ...(row.earlyEnd && { originalEndDate: row.earlyEnd.originalEndDate }),
   };
 }
 

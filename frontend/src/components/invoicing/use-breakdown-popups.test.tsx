@@ -168,7 +168,7 @@ describe("useBreakdownPopups", () => {
 
     fireEvent.click(cell(/^Penalti Rangga Pratama/));
 
-    expect(popup()).toHaveAccessibleName("Penalti · Rangga Pratama");
+    expect(popup()).toHaveAccessibleName("Penalti · Rangga Pratama · Periode 1");
     expect(screen.getByRole("status")).toHaveTextContent("Memuat rincian…");
     expect(load).toHaveBeenCalledWith("creator-rangga", RANGGA_ROW.contractId);
 
@@ -195,7 +195,7 @@ describe("useBreakdownPopups", () => {
     }
     render(<Renewed />);
 
-    fireEvent.click(cell(/^Konten Tambahan Rangga Pratama:/));
+    fireEvent.click(cell(/^Konten Tambahan Rangga Pratama · Periode 1:/));
     await screen.findByRole("list");
     fireEvent.click(screen.getByRole("button", { name: "Tutup" }));
     fireEvent.click(cell(/^Konten Tambahan Rangga Pratama · Periode 2/));
@@ -211,7 +211,7 @@ describe("useBreakdownPopups", () => {
   it("keeps each creator's breakdown apart", async () => {
     await openCell(/^Konten Tambahan Salsa Amelia/);
 
-    expect(popup()).toHaveAccessibleName("Fee Konten Tambahan · Salsa Amelia");
+    expect(popup()).toHaveAccessibleName("Fee Konten Tambahan · Salsa Amelia · Periode 1");
     expect(popup()).toHaveTextContent("Evg_1_Salsa_02102026");
     expect(popup()).not.toHaveTextContent("Evg_1_Rangga_01102026");
   });
@@ -270,7 +270,7 @@ describe("useBreakdownPopups", () => {
 
     await act(async () => answerRangga(RANGGA));
 
-    expect(popup()).toHaveAccessibleName("Fee Konten Tambahan · Salsa Amelia");
+    expect(popup()).toHaveAccessibleName("Fee Konten Tambahan · Salsa Amelia · Periode 1");
     expect(popup()).not.toHaveTextContent("Evg_1_Rangga_01102026");
   });
 
@@ -322,7 +322,7 @@ describe("useBreakdownPopups", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tutup panel" }));
 
     expect(panel()).not.toBeInTheDocument();
-    expect(popup()).toHaveAccessibleName("Fee Konten Tambahan · Rangga Pratama");
+    expect(popup()).toHaveAccessibleName("Fee Konten Tambahan · Rangga Pratama · Periode 1");
   });
 
   it("opens another content from the same breakdown after the first is closed", async () => {

@@ -96,8 +96,9 @@ export function RevisionNoteField({
       <RichNoteEditor
         editorRef={editor}
         onRemoveImage={(imageId) => {
-          const stored = uploads.find((upload) => upload.status === "done" && upload.imageId === imageId);
-          if (stored) screenshots.remove(stored.id);
+          // Only an image uploaded here is in the text (pasted ones are stripped), so this is one.
+          const stored = uploads.filter((upload) => upload.status === "done" && upload.imageId === imageId);
+          for (const upload of stored) screenshots.remove(upload.id);
         }}
         label={label}
         max={max}

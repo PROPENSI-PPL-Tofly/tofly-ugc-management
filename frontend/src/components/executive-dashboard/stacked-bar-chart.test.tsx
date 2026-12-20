@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { SPENDING_SEGMENTS, spendingRows, type MonthSeries } from "@/lib/executive-dashboard";
 import { formatRupiah } from "@/lib/format";
-import { ChartTooltipBody, StackedBarChart } from "./stacked-bar-chart";
+import { ChartTooltipBody, StackedBarChart, chartTooltip } from "./stacked-bar-chart";
 
 // jsdom has no layout, so ResponsiveContainer would measure 0×0 and draw nothing; a fixed size
 // lets the chart render and keeps the test about what the page shows.
@@ -152,3 +152,23 @@ describe("ChartTooltipBody", () => {
     ]);
   });
 });
+
+describe("chartTooltip", () => {
+  const Tooltip = chartTooltip(SPENDING_SEGMENTS, formatRupiah);
+
+  it("shows the hovered month's parts and total", () => {
+    render(<Tooltip active payload={[{ payload: { row: ROWS[0] } }]} />);
+
+    expect(screen.getByText("Total")).toBeInTheDocument();
+    expect(screen.getByText(ROWS[0].label)).toBeInTheDocument();
+  });
+
+  it("shows nothing while no bar is hovered, or when the hover carries no month", () => {
+    const { container, rerender } = render(<Tooltip active={false} payload={[{ payload: { row: ROWS[0] } }]} />);
+    expect(container).toBeEmptyDOMElement();
+
+    rerender(<Tooltip active payload={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+

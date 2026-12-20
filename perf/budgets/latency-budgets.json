@@ -1,0 +1,14 @@
+{
+  "_comment": "P95 regression budgets (ms) per machine class (BUDGET_ENV) and `${profile}-${rows}`. Each value starts as a working budget and is recalibrated from three report-only baseline runs (docs/perf/k6-load-testing.md); the enforced value is 1.5x the worst of the three. These are regression tripwires, not user-facing SLOs. github-actions is empty on purpose: calibrate it from repeated runs on GitHub runners before enforcing there.",
+  "local": {
+    "load-100000": {
+      "dashboard_admin": { "p95": 600 },
+      "dashboard_creator": { "p95": 500 },
+      "invoice_list": { "p95": 400 },
+      "content_list": { "p95": 400 },
+      "calendar_burst": { "p95": 1200 },
+      "bulk_export": { "p95": 8000 }
+    }
+  },
+  "github-actions": {}
+}

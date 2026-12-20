@@ -171,6 +171,7 @@ export function ExtendContractModal({
             }}
             onBlur={markTouched}
             fixedRateHint={wording.fixedRateHint}
+            startAfter={previous.endDate}
           />
         </fieldset>
 

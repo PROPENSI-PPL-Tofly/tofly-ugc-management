@@ -3,6 +3,14 @@ import {
   type QueueRow,
   type ReviewQueueClient,
 } from './review-queue.service.js';
+import { monitored } from '../monitoring/security-events.js';
+
+vi.mock('../monitoring/security-events.js', () => ({
+  monitored: vi.fn(
+    (_name: string, _attributes: unknown, work: () => Promise<unknown>) =>
+      work(),
+  ),
+}));
 
 const TODAY = new Date('2026-10-10T15:30:00.000Z');
 const PAGE = { page: 1, pageSize: 10 };
@@ -349,6 +357,52 @@ describe('ReviewQueueService.list', () => {
       const result = await service.list(PAGE, TODAY, {});
 
       expect(result.totalPages).toBe(1);
+    });
+  });
+});
+
+// The review queue is filtered, sorted and paged in memory (see the service), so its time grows
+// with the number of drafts waiting. One span per request shows that time in Sentry Performance,
+// split by the filters used. The search text is a creator's name, so only whether one was given.
+describe('ReviewQueueService.list in Sentry', () => {
+  // Other suites in this file call the services too, so start from no recorded calls.
+  beforeEach(() => vi.clearAllMocks());
+
+  it('times the request as one review-queue.list span labelled by its filters', async () => {
+    const { service } = stub([row({})]);
+
+    const result = await service.list({ page: 2, pageSize: 10 }, TODAY, {
+      q: 'Dina',
+      type: 'evergreen',
+      resubmitted: true,
+      overdue: true,
+    });
+
+    expect(result.page).toBe(2);
+    expect(monitored).toHaveBeenCalledExactlyOnceWith(
+      'review-queue.list',
+      {
+        'queue.page': 2,
+        'queue.searched': true,
+        'queue.type': 'evergreen',
+        'queue.resubmitted': 'true',
+        'queue.overdue': true,
+      },
+      expect.any(Function),
+    );
+  });
+
+  it('labels a request with no filters as all', async () => {
+    const { service } = stub([]);
+
+    await service.list(PAGE, TODAY, {});
+
+    expect(vi.mocked(monitored).mock.calls[0][1]).toEqual({
+      'queue.page': 1,
+      'queue.searched': false,
+      'queue.type': 'all',
+      'queue.resubmitted': 'all',
+      'queue.overdue': false,
     });
   });
 });

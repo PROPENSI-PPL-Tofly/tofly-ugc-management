@@ -362,6 +362,39 @@ describe('MyInvoicesService', () => {
     expect(JSON.stringify(item)).not.toContain(ADMIN);
   });
 
+  // PBI-37 (SCRUM-334), OWASP A01: the creator reads the new last day and the end it replaced,
+  // never why the contract was ended early.
+  it('answers when an ended contract would have ended, never why it was ended', async () => {
+    const { service } = stubs([
+      view('ended', {
+        contract: {
+          id: 'ended',
+          status: 'expired',
+          startDate: '2026-07-01',
+          endDate: '2026-09-15',
+          lastDay: '2026-09-15',
+          period: 1,
+          endedEarly: true,
+          originalEndDate: '2026-09-30',
+          endReason: 'fraud',
+        },
+      }),
+    ]);
+
+    const { items } = await service.list(CREATOR, TODAY);
+
+    expect(items[0].contract).toEqual({
+      id: 'ended',
+      status: 'expired',
+      startDate: '2026-07-01',
+      endDate: '2026-09-15',
+      lastDay: '2026-09-15',
+      period: 1,
+      endedEarly: true,
+      originalEndDate: '2026-09-30',
+    });
+  });
+
   it('answers no invoices for a creator with none', async () => {
     const { service } = stubs([]);
 

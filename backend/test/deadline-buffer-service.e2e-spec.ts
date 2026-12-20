@@ -65,6 +65,61 @@ describe('DeadlineBufferService on Postgres (e2e)', () => {
     expect(added).toEqual([]);
   });
 
+  // Monitoring (SCRUM-298): the Cloud Logging line follows what Postgres committed, once per save,
+  // and carries none of what the audit entry holds (who saved, the old and new values).
+  it('logs each save once, matching what committed, with the values kept to Log Aktivitas', async () => {
+    const lines: string[] = [];
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((line) => {
+        lines.push(String(line));
+        return true;
+      });
+    const before = await stored();
+    const changeTo = before === 11 ? 12 : 11;
+    let added: Entry[];
+    try {
+      added = await entriesAfter(async () => {
+        await service.replace(changeTo, undefined);
+        await service.replace(changeTo, undefined);
+      });
+    } finally {
+      write.mockRestore();
+    }
+
+    const events = lines
+      .filter((line) => line.includes('"component":"deadline_buffer"'))
+      .map((line) => JSON.parse(line));
+    expect(events).toEqual([
+      expect.objectContaining({
+        event: 'deadline_buffer.operation.completed',
+        operation: 'update',
+        outcome: 'changed',
+      }),
+      expect.objectContaining({
+        event: 'deadline_buffer.operation.completed',
+        outcome: 'unchanged',
+      }),
+    ]);
+    expect(added).toEqual([
+      { id: expect.any(String), old: before, neu: changeTo },
+    ]);
+    for (const event of events) {
+      expect(Object.keys(event).sort()).toEqual(
+        [
+          'component',
+          'durationMs',
+          'environment',
+          'event',
+          'message',
+          'operation',
+          'outcome',
+          'severity',
+        ].sort(),
+      );
+    }
+  });
+
   it('chains the old and new values of two saves made at once', async () => {
     await service.replace(4, undefined);
 

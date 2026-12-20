@@ -236,23 +236,22 @@ describe("the Pengguna Admin row actions", () => {
   });
 });
 
-describe("the Pengguna Admin row actions, closed without a change", () => {
-  it("closes Ubah Admin on Batal", () => {
+describe("backing out of a row action", () => {
+  it("closes Ubah Admin on Batal without saving", () => {
     renderActions();
 
     fireEvent.click(screen.getByRole("button", { name: "Ubah" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Batal" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Batal" }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(updateAdmin).not.toHaveBeenCalled();
   });
 
-  it("closes the deactivation question on Batal, deactivating no one", () => {
+  it("closes the deactivation question on Batal without deactivating", () => {
     renderActions();
 
     fireEvent.click(screen.getByRole("button", { name: "Nonaktifkan" }));
-    fireEvent.click(screen.getByRole("button", { name: "Batal" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Batal" }));
 
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(deactivateAdmin).not.toHaveBeenCalled();

@@ -49,6 +49,35 @@ describe("toCreatorInvoices", () => {
     expect(only(RAW_MY_RUNNING)).not.toHaveProperty("endedEarly");
   });
 
+  // SCRUM-334: Pembayaran says when the contract would have ended, as the prototype shows.
+  it("reads the end a contract ended early replaced", () => {
+    const ended = {
+      ...RAW_MY_RUNNING,
+      contract: { ...RAW_MY_RUNNING.contract, endedEarly: true, originalEndDate: "2026-12-31" },
+    } as RawCreatorInvoice;
+
+    expect(only(ended).originalEndDate).toBe("2026-12-31");
+  });
+
+  it.each([
+    { endedEarly: true, originalEndDate: "31 Des 2026" },
+    { originalEndDate: "2026-12-31" },
+  ])("reads no original end from %j", (early) => {
+    const ended = { ...RAW_MY_RUNNING, contract: { ...RAW_MY_RUNNING.contract, ...early } } as RawCreatorInvoice;
+
+    expect(only(ended)).not.toHaveProperty("originalEndDate");
+  });
+
+  // OWASP A01: the backend never sends the creator a reason; were one sent, it is not carried.
+  it("carries no reason beside the original end", () => {
+    const leaky = {
+      ...RAW_MY_RUNNING,
+      contract: { ...RAW_MY_RUNNING.contract, endedEarly: true, originalEndDate: "2026-12-31", endReason: "fraud" },
+    } as unknown as RawCreatorInvoice;
+
+    expect(JSON.stringify(only(leaky))).not.toContain("fraud");
+  });
+
   it("dates each step the invoice has reached: Final by its snapshot, Bukti Bayar by the proof's upload", () => {
     expect(only(RAW_MY_PAID).reachedAt).toEqual({
       finalized: "2026-09-02T02:00:00Z",

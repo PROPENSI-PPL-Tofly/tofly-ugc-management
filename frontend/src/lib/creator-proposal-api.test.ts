@@ -95,3 +95,11 @@ describe("submitProposal", () => {
     await expect(submitProposal(FIELDS)).resolves.toEqual({ ok: false, message: FAILED, errors: {} });
   });
 });
+
+describe("submitProposal with an unreadable 409", () => {
+  it("says the proposal failed when the 409 carries no readable code", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("not json", { status: 409 }));
+
+    await expect(submitProposal(FIELDS)).resolves.toEqual({ ok: false, message: FAILED, errors: {} });
+  });
+});

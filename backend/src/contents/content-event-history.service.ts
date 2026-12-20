@@ -17,19 +17,10 @@ export interface ContentEventRecord {
   event_data: Prisma.JsonValue;
 }
 
-export type ContentEventType =
-  | 'Scheduled'
-  | 'Draft Submitted'
-  | 'Revision Requested'
-  | 'Draft Approved'
-  | 'Link Submitted'
-  | 'Link Replaced'
-  | 'Creator Comment';
-
 export type ContentEventActorRole = 'admin' | 'creator';
 
 interface ContentEventBase<
-  TType extends ContentEventType,
+  TType extends string,
   TData extends Record<string, unknown>,
 > {
   content_id: string;
@@ -55,6 +46,9 @@ export type ContentEventInput =
     >
   | ContentEventBase<'Creator Comment', { comment: string }>;
 
+/** Every event type, read from the shapes above, so a new type is named once there. */
+export type ContentEventType = ContentEventInput['event_type'];
+
 export type ContentEventOrder = readonly [
   { occurred_at: 'desc' },
   { id: 'desc' },
@@ -79,16 +73,6 @@ export interface ContentEventHistoryClient {
   };
 }
 
-const CONTENT_EVENT_TYPES: readonly ContentEventType[] = [
-  'Scheduled',
-  'Draft Submitted',
-  'Revision Requested',
-  'Draft Approved',
-  'Link Submitted',
-  'Link Replaced',
-  'Creator Comment',
-];
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -96,6 +80,52 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function isNonblankString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
+
+/**
+ * How one event type judges its data (Strategy): it names each field that is wrong, and what is
+ * wrong with it. The validator picks the rule by the event's type and never asks which type it is.
+ */
+type EventDataRule = (data: Record<string, unknown>) => Record<string, string>;
+
+/** A rule for data that must carry these fields, each a nonblank string. */
+function nonblank(...fields: readonly string[]): EventDataRule {
+  return (data) => {
+    const errors: Record<string, string> = {};
+    for (const field of fields) {
+      if (!isNonblankString(data[field])) {
+        errors[field] = 'Wajib diisi';
+      }
+    }
+    return errors;
+  };
+}
+
+/** Data the history keeps as it comes: nothing in it is required. */
+const anyData: EventDataRule = () => ({});
+
+const draftSubmitted: EventDataRule = (data) => {
+  const errors: Record<string, string> = {};
+  if (
+    typeof data.version !== 'number' ||
+    !Number.isInteger(data.version) ||
+    data.version <= 0
+  ) {
+    errors.version = 'Harus berupa bilangan bulat positif';
+  }
+  return { ...errors, ...nonblank('link')(data) };
+};
+
+// One rule per event type. `satisfies` makes the compiler refuse a type without a rule, so a new
+// event cannot be stored with its data unjudged.
+const EVENT_DATA_RULES = {
+  Scheduled: anyData,
+  'Draft Submitted': draftSubmitted,
+  'Revision Requested': nonblank('revision_note'),
+  'Draft Approved': anyData,
+  'Link Submitted': nonblank('link'),
+  'Link Replaced': nonblank('link', 'platform', 'previous_link'),
+  'Creator Comment': nonblank('comment'),
+} satisfies Record<ContentEventType, EventDataRule>;
 
 function invalidContentEvent(
   errors: Record<string, string>,
@@ -130,9 +160,10 @@ function assertContentEventInput(
     errors.occurred_at = 'Harus berupa timestamp yang valid';
   }
 
-  const validEventType = CONTENT_EVENT_TYPES.includes(
-    input.event_type as ContentEventType,
-  );
+  // A type is supported exactly when it has a rule; hasOwn, so 'toString' and the like are not.
+  const validEventType =
+    typeof input.event_type === 'string' &&
+    Object.hasOwn(EVENT_DATA_RULES, input.event_type);
   if (!validEventType) {
     errors.event_type = 'Jenis event tidak didukung';
   }
@@ -141,45 +172,10 @@ function assertContentEventInput(
   if (!isObject(eventData)) {
     errors.event_data = 'Harus berupa objek';
   } else if (validEventType) {
-    switch (input.event_type as ContentEventType) {
-      case 'Draft Submitted':
-        if (
-          typeof eventData.version !== 'number' ||
-          !Number.isInteger(eventData.version) ||
-          eventData.version <= 0
-        ) {
-          errors.version = 'Harus berupa bilangan bulat positif';
-        }
-        if (!isNonblankString(eventData.link)) {
-          errors.link = 'Wajib diisi';
-        }
-        break;
-      case 'Revision Requested':
-        if (!isNonblankString(eventData.revision_note)) {
-          errors.revision_note = 'Wajib diisi';
-        }
-        break;
-      case 'Link Submitted':
-        if (!isNonblankString(eventData.link)) {
-          errors.link = 'Wajib diisi';
-        }
-        break;
-      case 'Link Replaced':
-        for (const field of ['link', 'platform', 'previous_link'] as const) {
-          if (!isNonblankString(eventData[field])) {
-            errors[field] = 'Wajib diisi';
-          }
-        }
-        break;
-      case 'Creator Comment':
-        if (!isNonblankString(eventData.comment)) {
-          errors.comment = 'Wajib diisi';
-        }
-        break;
-      case 'Scheduled':
-      case 'Draft Approved':
-        break;
-    }
+    Object.assign(
+      errors,
+      EVENT_DATA_RULES[input.event_type as ContentEventType](eventData),
+    );
   }
 
   if (Object.keys(errors).length > 0) {

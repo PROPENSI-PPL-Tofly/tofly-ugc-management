@@ -292,13 +292,13 @@ describe("the api's edge answers", () => {
   });
 });
 
-describe("a code request the mail server refused", () => {
+describe("asking for a confirmation code when the backend fails", () => {
   beforeEach(() => {
     vi.mocked(apiFetch).mockReset();
   });
 
-  it("says the code was not sent when the backend could not send it", async () => {
-    answers(503, { code: "CONFIRMATION_NOT_SENT" });
+  it("says the code was not sent on a 5xx", async () => {
+    answers(503);
 
     await expect(requestConfirmation()).resolves.toEqual({
       kind: "failed",

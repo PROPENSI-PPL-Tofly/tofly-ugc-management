@@ -5,7 +5,14 @@ import {
   type AuditActorReader,
   type AuditWriter,
 } from '../audit/audit-logger.js';
+import { traced } from '../monitoring/operation-telemetry.js';
+import { reportConfigurationChange } from '../monitoring/security-events.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  bufferSpan,
+  readTelemetry,
+  updateTelemetry,
+} from './deadline-buffer-telemetry.js';
 import {
   DEFAULT_BUFFER_DAYS,
   isBufferDays,
@@ -62,12 +69,21 @@ export class DeadlineBufferService implements DeadlineBufferReader {
     private readonly audit: AuditLogger = new AuditLogger(),
   ) {}
 
+  // Each call is a span (deadline-buffer.*); a failed read or any save is also a Cloud Logging
+  // event. Telemetry never changes a result or the error a caller sees.
   current(): Promise<number> {
-    return this.read(this.prisma);
+    return traced(
+      'deadline-buffer.current',
+      bufferSpan('read'),
+      () => this.read(this.prisma),
+      readTelemetry,
+    );
   }
 
-  async view(): Promise<DeadlineBufferView> {
-    return viewOf(await this.current());
+  view(): Promise<DeadlineBufferView> {
+    return traced('deadline-buffer.view', bufferSpan('view'), async () =>
+      viewOf(await this.current()),
+    );
   }
 
   /**
@@ -77,14 +93,33 @@ export class DeadlineBufferService implements DeadlineBufferReader {
    * Deadlines already stored are never recalculated (the prototype: "Jadwal yang sudah ada tidak
    * berubah").
    */
-  replace(
+  async replace(
     bufferDays: number,
     actorId: string | undefined,
   ): Promise<DeadlineBufferView> {
+    // The outcome is labelled once $transaction resolves, so "changed" only follows a commit.
+    const { view, changed } = await traced(
+      'deadline-buffer.replace',
+      bufferSpan('update'),
+      () => this.save(bufferDays, actorId),
+      updateTelemetry,
+    );
+    // Every creator's future deadlines move with it, so the team hears of each committed change.
+    if (changed) {
+      reportConfigurationChange('deadline_buffer.changed', { userId: actorId });
+    }
+    return view;
+  }
+
+  private save(
+    bufferDays: number,
+    actorId: string | undefined,
+  ): Promise<{ view: DeadlineBufferView; changed: boolean }> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`select pg_advisory_xact_lock(hashtext('deadline_buffer'))`;
       const before = await this.read(tx);
-      if (before !== bufferDays) {
+      const changed = before !== bufferDays;
+      if (changed) {
         const updatedBy = actorId ?? null;
         await tx.deadline_buffer.upsert({
           where: { id: true },
@@ -102,7 +137,7 @@ export class DeadlineBufferService implements DeadlineBufferReader {
           newValues: { bufferDays },
         });
       }
-      return viewOf(bufferDays);
+      return { view: viewOf(bufferDays), changed };
     });
   }
 

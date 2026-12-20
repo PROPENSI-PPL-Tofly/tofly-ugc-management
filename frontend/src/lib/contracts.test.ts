@@ -283,3 +283,11 @@ describe("fetchPeriodSpecifics", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("fetchPeriodSpecifics with an odd answer", () => {
+  it("reads an answer without a list of items as none", async () => {
+    respond(200, { total: 0 });
+
+    await expect(fetchPeriodSpecifics(CONTRACT)).resolves.toEqual({ names: [], total: 0 });
+  });
+});

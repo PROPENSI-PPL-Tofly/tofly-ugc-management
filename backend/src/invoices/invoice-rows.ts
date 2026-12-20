@@ -51,6 +51,7 @@ export const INVOICE_SELECT = {
       start_date: true,
       end_date: true,
       original_end_date: true,
+      end_reason: true,
       content_quota: true,
       fixed_rate: true,
     },
@@ -98,9 +99,9 @@ type SelectedContractRow = SelectedCreatorRow['contracts'][number];
  */
 export type InvoiceContractRow = Omit<
   SelectedContractRow,
-  'original_end_date'
+  'original_end_date' | 'end_reason'
 > &
-  Partial<Pick<SelectedContractRow, 'original_end_date'>>;
+  Partial<Pick<SelectedContractRow, 'original_end_date' | 'end_reason'>>;
 
 export type InvoiceCreatorRow = Omit<SelectedCreatorRow, 'contracts'> & {
   contracts: InvoiceContractRow[];
@@ -471,7 +472,12 @@ export function toInvoiceItem(
       endDate: calendarDay(contractRow.end_date),
       lastDay: contractLastDay(contract),
       period: periodNumber(row, contractRow),
-      ...(contractRow.original_end_date && { endedEarly: true }),
+      ...(contractRow.original_end_date && {
+        endedEarly: true,
+        originalEndDate: calendarDay(contractRow.original_end_date),
+      }),
+      ...(contractRow.original_end_date &&
+        contractRow.end_reason && { endReason: contractRow.end_reason }),
     },
     components: snapshot
       ? {

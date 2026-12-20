@@ -2,6 +2,7 @@ import {
   ConflictException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { reportDeadlineVerdict } from '../deadline-buffer/deadline-buffer-telemetry.js';
 import {
   assertChangeable,
   checkContentEdit,
@@ -10,6 +11,11 @@ import {
   type ChangeFacts,
   type EditableContent,
 } from './content-edit.js';
+
+// The verdict an edit reports to monitoring (SCRUM-298); what it sends is tested where it is built.
+vi.mock('../deadline-buffer/deadline-buffer-telemetry.js', () => ({
+  reportDeadlineVerdict: vi.fn(),
+}));
 
 /** The refusal a call throws, as the API would answer it. */
 function refusalOf(call: () => unknown): unknown {
@@ -591,5 +597,33 @@ describe('assertChangeable, a closed content', () => {
         message: 'Konten ini ditutup karena kontrak diakhiri lebih awal',
       },
     });
+  });
+});
+
+// Monitoring (SCRUM-298): a moved deadline reports which side of the buffer window it fell on,
+// once per edit, and the edit is judged exactly as before.
+describe('planContentEdit deadline monitoring', () => {
+  beforeEach(() => vi.mocked(reportDeadlineVerdict).mockClear());
+
+  it.each([
+    ['2026-11-09', 'too_early'],
+    ['2026-12-27', 'too_late'],
+  ])('reports a refused %s once as %s', (deadline, verdict) => {
+    expect(
+      refusalOf(() => planContentEdit(content(), { deadline }, RULES)),
+    ).toMatchObject({ body: { errors: { deadline: expect.any(String) } } });
+    expect(reportDeadlineVerdict).toHaveBeenCalledExactlyOnceWith(verdict);
+  });
+
+  it('reports an accepted move as valid', () => {
+    planContentEdit(content(), { deadline: '2026-11-10' }, RULES);
+
+    expect(reportDeadlineVerdict).toHaveBeenCalledExactlyOnceWith('valid');
+  });
+
+  it('reports nothing when the deadline is not moved', () => {
+    planContentEdit(content(), { brief: 'Brief baru' }, RULES);
+
+    expect(reportDeadlineVerdict).not.toHaveBeenCalled();
   });
 });

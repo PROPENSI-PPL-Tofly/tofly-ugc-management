@@ -43,3 +43,9 @@ describe("the caret around regrouped digits", () => {
     expect(caretAfterDigits("1.000", 0)).toBe(0);
   });
 });
+
+describe("caretAfterDigits past the last digit", () => {
+  it("puts the caret at the end when the text holds fewer digits than asked", () => {
+    expect(caretAfterDigits("1.000", 9)).toBe(5);
+  });
+});

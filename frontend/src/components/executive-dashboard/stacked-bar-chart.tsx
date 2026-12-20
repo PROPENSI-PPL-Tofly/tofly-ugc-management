@@ -34,6 +34,23 @@ const UNIT_FORMATS: Record<ChartUnit, { full: Format; axis: Format }> = {
   count: { full: formatCount, axis: formatCompact },
 };
 
+/** What Recharts hands a tooltip: whether a bar is hovered, and the hovered month's data. */
+interface HoverState<K extends string> {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: { row?: ChartRow<K> } }>;
+}
+
+/**
+ * The tooltip a chart hands Recharts: the hovered month's body, or nothing while no bar is
+ * hovered. Apart from the chart so it can be tested without a browser to hover in.
+ */
+export function chartTooltip<K extends string>(segments: readonly ChartSegment<K>[], format: Format) {
+  return function ChartTooltip({ active, payload }: HoverState<K>) {
+    const row = payload?.[0]?.payload?.row;
+    return active && row ? <ChartTooltipBody row={row} segments={segments} format={format} /> : null;
+  };
+}
+
 /**
  * What hovering a month shows: each part of its stack and their total, in the chart's own
  * format. Kept apart from Recharts so it can be tested and reused by any of the three charts.
@@ -170,10 +187,7 @@ export function StackedBarChart<K extends string>({
                     <YAxis tickFormatter={axisFormat} tickLine={false} axisLine={false} fontSize={12} width={72} />
                     <Tooltip
                       cursor={{ fill: "var(--color-accent-wash)" }}
-                      content={({ active, payload }) => {
-                        const row = payload?.[0]?.payload?.row as ChartRow<K> | undefined;
-                        return active && row ? <ChartTooltipBody row={row} segments={segments} format={format} /> : null;
-                      }}
+                      content={chartTooltip(segments, format)}
                     />
                     {segments.map((segment) => (
                       <Bar key={segment.key} dataKey={segment.key} name={segment.label} stackId="stack" fill={segment.color} />

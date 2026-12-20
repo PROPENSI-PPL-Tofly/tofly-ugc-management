@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type {
   InvoiceAdjustmentDto,
   InvoiceComponentDto,
+  InvoiceContractDto,
   InvoiceSnapshotDto,
   InvoiceView,
 } from '../invoices/dto/invoice-list.dto.js';
@@ -47,12 +48,16 @@ export type CreatorSnapshotDto = Omit<
     adjustments: CreatorAdjustmentDto[];
   };
 
+/** The contract as the creator reads it: when an early end moved it, never why (PBI-37). */
+export type CreatorContractDto = Omit<InvoiceContractDto, 'endReason'>;
+
 /** One of the creator's invoices, under the names the admin's detail uses. */
 export type CreatorInvoiceDto = Omit<
   InvoiceView,
-  'adjustments' | 'components' | 'rateChanges' | 'snapshot'
+  'adjustments' | 'components' | 'contract' | 'rateChanges' | 'snapshot'
 > &
   InvoicePaymentFields & {
+    contract: CreatorContractDto;
     components: CreatorBreakdown;
     adjustments: CreatorAdjustmentDto[];
     rateChanges: CreatorRateChangeDto[];
@@ -81,6 +86,14 @@ function forCreator({
     ...(actorName !== undefined && { actorName }),
     createdAt,
   };
+}
+
+/** Everything but why it was ended early: that reason is the admin's alone (OWASP A01). */
+function contractForCreator({
+  endReason: _adminOnly,
+  ...contract
+}: InvoiceContractDto): CreatorContractDto {
+  return contract;
 }
 
 function breakdownForCreator(
@@ -121,6 +134,7 @@ export class MyInvoicesService {
     return {
       items: views.map((view) => ({
         ...view,
+        contract: contractForCreator(view.contract),
         components: breakdownForCreator(view.components),
         adjustments: view.adjustments.map(forCreator),
         rateChanges: view.rateChanges.map(rateChangeForCreator),

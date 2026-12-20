@@ -61,6 +61,11 @@ export interface CreatorInvoice {
   notStarted: boolean;
   /** Only on a contract ended early (PBI-37): periodEnd is then its last day. */
   endedEarly?: true;
+  /**
+   * The end the contract had before it was ended early, "YYYY-MM-DD" (SCRUM-334). Never why: the
+   * reason is the admin's alone (OWASP A01).
+   */
+  originalEndDate?: string;
   status: InvoiceStatus;
   fixedAmount: number;
   extraAmount: number;

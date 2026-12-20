@@ -4,6 +4,7 @@
 // judges a single new slot against the quota that batch already used up. The deadline window
 // (DeadlineWindow) and the calendar-day check are shared rather than re-derived here, so
 // onboarding, Tambah Konten and editing a content (content-edit.ts) can never quietly disagree.
+import { reportDeadlineVerdict } from '../deadline-buffer/deadline-buffer-telemetry.js';
 import { DeadlineWindow } from '../deadline-buffer/deadline-window.js';
 import { isCalendarDay } from './evergreen.js';
 
@@ -60,7 +61,10 @@ export function checkEvergreenSlot(
   }
 
   // PBI-23 AC 22: one buffer draws both lines (PBI-38's H-5 is now H-N).
-  const problem = DeadlineWindow.of({ ...context, today }).problem(deadline);
+  // Monitoring counts which line a refused deadline crossed, never the day (SCRUM-298).
+  const window = DeadlineWindow.of({ ...context, today });
+  reportDeadlineVerdict(window.verdict(deadline));
+  const problem = window.problem(deadline);
   if (problem) {
     errors.deadline = problem;
   }

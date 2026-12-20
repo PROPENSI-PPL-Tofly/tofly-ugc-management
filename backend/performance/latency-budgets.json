@@ -1,0 +1,12 @@
+{
+  "_comment": "P95 regression budgets (ms) for ENFORCE_PERF=true, per machine class (BUDGET_ENV) and `${PROFILE}-${SEED_ROWS}`. Each value is 1.5x the highest P95 of three report-only baseline runs (docs/perf/audit-logs-load-testing.md section 10). These are regression tripwires, not user-facing SLOs. github-actions is empty on purpose: calibrate it from repeated runs on GitHub runners before enforcing there.",
+  "local": {
+    "full-100000": {
+      "list_first_page": { "p95": 45 },
+      "list_filtered": { "p95": 40 },
+      "list_deep_page": { "p95": 65 },
+      "filter_options": { "p95": 75 }
+    }
+  },
+  "github-actions": {}
+}

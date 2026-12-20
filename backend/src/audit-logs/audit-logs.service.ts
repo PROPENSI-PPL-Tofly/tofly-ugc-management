@@ -7,6 +7,7 @@ import type {
 } from '../audit/audit-actions.js';
 import { safeValue, type AuditActor } from '../audit/audit-logger.js';
 import { joinName } from '../creators/evergreen.js';
+import { monitored } from '../monitoring/security-events.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuditLogQuery } from './audit-log-query.js';
 import { SYSTEM_ACTOR_FILTER } from './audit-log-specs.js';
@@ -104,8 +105,23 @@ export class AuditLogsService {
     @Inject(PrismaService) private readonly prisma: AuditLogsClient,
   ) {}
 
-  async list({ page, filter }: AuditLogQuery): Promise<AuditLogListResponse> {
+  // audit_logs only grows, so each read is a Sentry span. Its labels are counts, never a filter's
+  // value: those hold Admin and creator ids (OWASP A09:2025).
+  list({ page, filter }: AuditLogQuery): Promise<AuditLogListResponse> {
     const where = filter.toWhere();
+    // checkAuditLogQuery composes the filters with allOf, which always answers { AND: [...] }.
+    const filterCount = (where.AND as readonly unknown[]).length;
+    return monitored(
+      'audit_logs.list',
+      { 'audit_logs.filter_count': filterCount, 'audit_logs.page': page },
+      () => this.readPage(page, where),
+    );
+  }
+
+  private async readPage(
+    page: number,
+    where: Prisma.audit_logsWhereInput,
+  ): Promise<AuditLogListResponse> {
     const total = await this.prisma.audit_logs.count({ where });
     const totalPages = Math.max(1, Math.ceil(total / AUDIT_LOG_PAGE_SIZE));
     // A page past the end reads as the last one, so the offset never outgrows the entries.
@@ -135,7 +151,13 @@ export class AuditLogsService {
    * Who the filters can offer, from the log itself: an Admin since deactivated still has entries to
    * find. Each person is named as they last acted, as their entries are; "Sistem" always comes last.
    */
-  async filterOptions(): Promise<AuditLogFilterOptions> {
+  filterOptions(): Promise<AuditLogFilterOptions> {
+    return monitored('audit_logs.filter_options', {}, () =>
+      this.readFilterOptions(),
+    );
+  }
+
+  private async readFilterOptions(): Promise<AuditLogFilterOptions> {
     const [actorNames, creatorIds] = await Promise.all([
       this.prisma.audit_logs.groupBy({
         by: ['actor_user_id', 'actor_name'],

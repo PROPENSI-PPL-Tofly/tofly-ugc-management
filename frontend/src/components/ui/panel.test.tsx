@@ -135,4 +135,10 @@ describe("PanelBand", () => {
     expect(screen.getByRole("button", { name: "Tambah" })).toBeInTheDocument();
     expect(screen.getByText("Kontrak dan progres")).toBeInTheDocument();
   });
+
+  it("pushes the action to the right edge when there is no aside", () => {
+    render(<PanelBand title="Semua creator" tone="ink" action={<button type="button">Tambah</button>} />);
+
+    expect(screen.getByRole("button", { name: "Tambah" }).parentElement).toHaveClass("ml-auto");
+  });
 });

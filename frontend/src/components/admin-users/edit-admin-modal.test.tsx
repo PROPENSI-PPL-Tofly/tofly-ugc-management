@@ -70,23 +70,20 @@ describe("Ubah Admin", () => {
   });
 });
 
-describe("Ubah Admin sent when it cannot be saved", () => {
-  it("sends nothing for a form that is not valid", () => {
+describe("Ubah Admin's guards", () => {
+  // Enter in the name submits the form even while Simpan is disabled; it still sends nothing.
+  it("sends nothing when the form is submitted without a name", () => {
     const { onSubmit } = renderModal({ user: adminUser({ name: "" }) });
 
-    fireEvent.submit(document.querySelector("form")!);
+    fireEvent.submit(screen.getByLabelText(/Nama/).closest("form")!);
 
     expect(onSubmit).not.toHaveBeenCalled();
   });
-});
 
-describe("Ubah Admin refused by the backend", () => {
-  it("shows the refusal above the form", () => {
-    renderModal({ formError: "Admin gagal disimpan. Coba lagi." });
+  it("shows a refusal about the whole form above the fields", () => {
+    renderModal({ formError: "Perubahan gagal disimpan. Coba lagi." });
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Admin gagal disimpan. Coba lagi.",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Perubahan gagal disimpan. Coba lagi.");
   });
 });
 

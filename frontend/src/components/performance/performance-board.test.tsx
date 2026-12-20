@@ -3,16 +3,22 @@ import type { PerformanceLinkRow } from "@/lib/performance-links";
 import { PerformanceBoard } from "./performance-board";
 
 vi.mock("@/components/content-detail/content-detail-panel", () => ({
+  DECISION_CONFIRMATIONS: { approve: "Draft di-approve. Kreator bisa kirim link video." },
   ContentDetailPanel: ({
     contentId,
     onClose,
+    onDecided,
   }: {
     contentId: string;
     onClose: () => void;
+    onDecided: (decision: "approve") => void;
   }) => (
     <div role="dialog" aria-label={`Detail ${contentId}`}>
       <button type="button" onClick={onClose}>
         tutup
+      </button>
+      <button type="button" onClick={() => onDecided("approve")}>
+        approve
       </button>
     </div>
   ),
@@ -65,6 +71,18 @@ describe("PerformanceBoard", () => {
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText("12.400")).toBeInTheDocument();
+  });
+
+  // A decision taken in the panel closes it, says so, and reads the list again.
+  it("closes the panel on a decision, confirms it and refreshes the list", () => {
+    render(<PerformanceBoard rows={[row()]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Evg_1_RanggaPratama_12102026" }));
+    fireEvent.click(screen.getByRole("button", { name: "approve" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Draft di-approve. Kreator bisa kirim link video.")).toBeInTheDocument();
+    expect(mockRefresh).toHaveBeenCalledOnce();
   });
 
   it("offers no sync on a row: a content's links are synced from its detail", () => {

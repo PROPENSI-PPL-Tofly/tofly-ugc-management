@@ -72,6 +72,7 @@ function contractRow(
     content_quota: 11,
     fixed_rate: new Prisma.Decimal('5500000'),
     original_end_date: null,
+    end_reason: null,
     ...overrides,
   };
 }
@@ -315,6 +316,42 @@ describe('toInvoiceItem', () => {
 
     expect(early.contract.endedEarly).toBe(true);
     expect(agreed.contract).not.toHaveProperty('endedEarly');
+  });
+
+  // PBI-37 improvement (SCRUM-334): the payment detail says when the contract would have ended
+  // and, for the admin, why it was ended early.
+  it('names the end a contract had before it was ended early, and why', () => {
+    const ended = contractRow({
+      end_date: day(5),
+      original_end_date: day(60),
+      end_reason: 'fraud',
+    });
+
+    const item = toInvoiceItem(creatorRow({ contracts: [ended] }), ended, [], FORMULA, TODAY);
+
+    expect(item.contract).toMatchObject({
+      endDate: day(5).toISOString().slice(0, 10),
+      originalEndDate: day(60).toISOString().slice(0, 10),
+      endReason: 'fraud',
+    });
+  });
+
+  it('names no original end and no reason on a contract that runs its course', () => {
+    const item = toInvoiceItem(creatorRow(), contractRow(), [], FORMULA, TODAY);
+
+    expect(item.contract).not.toHaveProperty('originalEndDate');
+    expect(item.contract).not.toHaveProperty('endReason');
+  });
+
+  // A write such as Finalize reads the contract without the early-end columns.
+  it('names no reason where the row carries none', () => {
+    const ended = contractRow({ end_date: day(5), original_end_date: day(60) });
+    delete (ended as Partial<InvoiceContractRow>).end_reason;
+
+    const item = toInvoiceItem(creatorRow({ contracts: [ended] }), ended, [], FORMULA, TODAY);
+
+    expect(item.contract.originalEndDate).toBe(day(60).toISOString().slice(0, 10));
+    expect(item.contract).not.toHaveProperty('endReason');
   });
 
   it('marks a contract that has not started as upcoming, with no fixed rate earned yet', () => {
@@ -587,6 +624,7 @@ describe('the columns an invoice is read from', () => {
           start_date: true,
           end_date: true,
           original_end_date: true,
+          end_reason: true,
           content_quota: true,
           fixed_rate: true,
         },

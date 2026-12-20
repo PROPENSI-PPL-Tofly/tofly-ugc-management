@@ -88,4 +88,22 @@ describe("instrumentation-client", () => {
       expect.objectContaining({ dsn: DSN, tracesSampleRate: 0.1 }),
     );
   });
+  // The browser posts the one-time login code to /api/auth/email/verify; a span or breadcrumb of
+  // that fetch must not carry its body, and page URLs must not carry ?code= or ?email=.
+  it("records no request bodies, cookies or codes from the browser", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);
+
+    await loadClient();
+
+    expect(init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dataCollection: expect.objectContaining({
+          userInfo: false,
+          cookies: false,
+          httpBodies: [],
+          urlQueryParams: { deny: ["code", "state", "token", "email"] },
+        }),
+      }),
+    );
+  });
 });

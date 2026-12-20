@@ -1,3 +1,4 @@
+import type { contract_end_reason } from '@prisma/client';
 import type { AdjustmentChangeDto } from '../adjustment-change.js';
 import type { FrozenPerformanceLinkDto } from '../frozen-links.js';
 import type {
@@ -35,6 +36,13 @@ export interface InvoiceContractDto {
   period: number;
   /** Only on a contract ended early (PBI-37), whose endDate is then its last day. */
   endedEarly?: true;
+  /** YYYY-MM-DD, the end the contract had before it was ended early; only with endedEarly. */
+  originalEndDate?: string;
+  /**
+   * Why it was ended early, only with endedEarly. The admin's alone: the creator's answer never
+   * carries it (PBI-37, OWASP A01).
+   */
+  endReason?: contract_end_reason;
 }
 
 export interface InvoiceAdjustmentDto {

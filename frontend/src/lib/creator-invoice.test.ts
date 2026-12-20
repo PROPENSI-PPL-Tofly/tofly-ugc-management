@@ -654,6 +654,13 @@ describe("invoiceActivity keeps an adjustment's first words", () => {
     expect(entries[0].text).toBe("Admin menambah penyesuaian: Bonus event (+Rp200.000)");
   });
 
+  it("leaves a delete out of the added lines while the adjustment it names is still there", () => {
+    const deleted = { ...EDIT, id: "change-2", action: "deleted" as const, newAmount: null };
+    const entries = invoiceActivity(aCreatorInvoice({ adjustments: [ADDED], adjustmentChanges: [deleted] }));
+
+    expect(entries.filter((entry) => entry.id === "adj-1")).toHaveLength(1);
+  });
+
   it("keeps today's words for a change recorded before the first ones were kept", () => {
     const legacy = { ...EDIT, oldReason: null, adjustmentCreatedAt: null };
     const [added] = invoiceActivity(aCreatorInvoice({ adjustments: [ADDED], adjustmentChanges: [legacy] }));

@@ -133,6 +133,34 @@ describe("toInvoiceList", () => {
     expect(toInvoiceList({ ...RAW, items: [endedEarly] }).rows[0].contractEnd).toBe("2026-10-05");
   });
 
+  // SCRUM-334: the Rincian says when the contract would have ended and why it was ended early.
+  it("reads a contract ended early with the end it replaced and why", () => {
+    const ended = {
+      ...RAW_RANGGA,
+      contract: { ...RAW_RANGGA.contract, endedEarly: true, originalEndDate: "2026-12-31", endReason: "fraud" },
+    };
+
+    expect(toInvoiceList({ ...RAW, items: [ended] }).rows[0].earlyEnd).toEqual({
+      originalEndDate: "2026-12-31",
+      reason: "fraud",
+    });
+  });
+
+  it("reads no early end on a contract that runs its course", () => {
+    expect(toInvoiceList(RAW).rows[0]).not.toHaveProperty("earlyEnd");
+  });
+
+  // OWASP A10: a broken answer costs the note, not the row.
+  it.each([
+    { endedEarly: true },
+    { endedEarly: true, originalEndDate: "31/12/2026", endReason: "fraud" },
+    { originalEndDate: "2026-12-31", endReason: "fraud" },
+  ])("reads no early end from %j", (early) => {
+    const ended = { ...RAW_RANGGA, contract: { ...RAW_RANGGA.contract, ...early } };
+
+    expect(toInvoiceList({ ...RAW, items: [ended] }).rows[0]).not.toHaveProperty("earlyEnd");
+  });
+
   it("carries each manual adjustment with its reason and the moment it was added", () => {
     const adjusted = {
       ...RAW_RANGGA,

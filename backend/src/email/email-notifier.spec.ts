@@ -3,6 +3,9 @@ import type { EmailMessage, EmailSender } from './email-sender.js';
 import type { EmailLogStore, LoggedEmail } from './email-log-store.js';
 import type { EmailTemplates, RenderedEmail } from './email-templates.js';
 import { EMAIL_TIMEOUT_MS, EmailNotifier, type EmailEvent } from './email-notifier.js';
+import { reportDeliveryFailure } from '../monitoring/security-events.js';
+
+vi.mock('../monitoring/security-events.js', () => ({ reportDeliveryFailure: vi.fn() }));
 
 const NOW = new Date('2026-11-25T01:00:00.000Z');
 
@@ -183,6 +186,23 @@ describe('EmailNotifier', () => {
     await vi.runAllTimersAsync();
 
     expect(sender.send).not.toHaveBeenCalled();
+  });
+
+  // Found by mutation testing: the row was never checked, only the send. Marked sending after it
+  // was marked failed, the 08:00 run would close it as UnknownOutcome instead of retrying it.
+  it('never marks the row sending when a template answers after the 10 seconds ran out', async () => {
+    vi.useFakeTimers();
+    const { store, templates, notifier } = setup();
+    let answer: (email: RenderedEmail) => void = () => {};
+    templates.render.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const done = notifier.notify(EVENT);
+    await vi.advanceTimersByTimeAsync(EMAIL_TIMEOUT_MS);
+    await done;
+    answer({ subject: 'Terlambat', text: 'Halo', html: '<p>Halo</p>' });
+    await vi.runAllTimersAsync();
+
+    expect(store.startSending).not.toHaveBeenCalled();
   });
 
   it('marks a template that answers with a failure failed, never throwing', async () => {
@@ -392,6 +412,17 @@ describe('EmailNotifier.retry', () => {
     await expect(notifier.retry(FAILED)).resolves.toBe(false);
     expect(sender.send).not.toHaveBeenCalled();
   });
+
+  // Found by mutation testing: dropping the warning passed every test, so a claim that failed
+  // (the database down) could leave no trace at all.
+  it('warns with the error kind when the claim itself fails', async () => {
+    const { store, log, notifier } = setup();
+    store.claimRetry.mockRejectedValue(new TypeError('connection lost'));
+
+    await notifier.retry(FAILED);
+
+    expect(log.warn).toHaveBeenCalledWith('Email content_scheduled failed (TypeError)');
+  });
 });
 
 // Review on #252: what the 08:00 run and the log need from a failed send.
@@ -421,6 +452,22 @@ describe('EmailNotifier, review follow-ups', () => {
     await notifier.notify(EVENT);
 
     expect(store.markFailed).toHaveBeenCalledWith(EVENT.eventKey, 'salsa@example.com', 'TypeError', NOW);
+  });
+
+  // Found by mutation testing: the code must be a string that is a code from end to end. Without
+  // either anchor of ERROR_CODE, or the string check, the address would reach the log (OWASP A09).
+  it.each([
+    ['has text after the code', 'EAUTH salsa@example.com'],
+    ['has text before the code', 'salsa@example.com EAUTH'],
+    ['is not a string, though it reads as one', ['EAUTH']],
+  ])('falls back to the class name for a code that %s', async (_, code) => {
+    const refusal = Object.assign(new TypeError('bad'), { code });
+    const { store, log, notifier } = setup({ send: () => Promise.reject(refusal) });
+
+    await notifier.notify(EVENT);
+
+    expect(store.markFailed).toHaveBeenCalledWith(EVENT.eventKey, 'salsa@example.com', 'TypeError', NOW);
+    expect(log.warn).toHaveBeenCalledWith('Email content_scheduled failed (TypeError)');
   });
 
   // Davin: while the templates (11.4) or the SMTP account are not set up, nothing was attempted,
@@ -518,5 +565,49 @@ describe('EmailNotifier.notify, its answer', () => {
     store.claim.mockRejectedValue(new TypeError('connection lost'));
 
     await expect(notifier.notify(EVENT)).resolves.toBe(false);
+  });
+});
+
+// OWASP A09:2025: Sentry hears of every email that did not leave, by its template and the
+// error's class alone, so an alert can fire before a creator says they never got it.
+describe('EmailNotifier, monitoring', () => {
+  beforeEach(() => {
+    vi.mocked(reportDeliveryFailure).mockClear();
+  });
+
+  it('tells Sentry about a send the mail server refused, named by its template', async () => {
+    const refusal = new Error('535 bad login for salsa@example.com');
+    const { notifier } = setup({ send: () => Promise.reject(refusal) });
+
+    await notifier.notify(EVENT);
+
+    expect(reportDeliveryFailure).toHaveBeenCalledExactlyOnceWith('email.content_scheduled', refusal);
+  });
+
+  it('tells Sentry about a retry that failed again', async () => {
+    const refusal = new TypeError('down');
+    const { notifier } = setup({ send: () => Promise.reject(refusal) });
+
+    await notifier.retry({ ...EVENT, recipient: 'salsa@example.com', payload: {} });
+
+    expect(reportDeliveryFailure).toHaveBeenCalledExactlyOnceWith('email.content_scheduled', refusal);
+  });
+
+  it('tells Sentry nothing about an email that went out', async () => {
+    const { notifier } = setup();
+
+    await notifier.notify(EVENT);
+
+    expect(reportDeliveryFailure).not.toHaveBeenCalled();
+  });
+
+  it('tells Sentry nothing while email is not set up yet, since nothing was attempted', async () => {
+    const { notifier } = setup({
+      send: () => Promise.reject(new PortNotReady('Email sending is not configured')),
+    });
+
+    await notifier.notify(EVENT);
+
+    expect(reportDeliveryFailure).not.toHaveBeenCalled();
   });
 });

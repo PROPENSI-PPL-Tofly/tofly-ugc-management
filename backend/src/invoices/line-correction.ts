@@ -16,6 +16,7 @@ import type {
 } from './dto/invoice-list.dto.js';
 import type { InvoiceLine, SocialPlatform } from './invoice-component.js';
 import { MAX_ADJUSTMENT } from './manual-adjustment.js';
+import { AmountReasonBody } from './amount-reason-body.js';
 import { adjustedTotals, sumAdjustments } from './invoice-rows.js';
 import { Prisma } from '@prisma/client';
 import { ADMIN_ACTOR_NAME } from '../contents/content-event-actors.js';
@@ -103,38 +104,27 @@ export function checkLinePlatform(value: string): SocialPlatform {
   return platform;
 }
 
+/** A corrected line's amount: whole rupiah, 0 or more (0 takes the line out of the total, AC 2). */
+class LineCorrectionBody extends AmountReasonBody {
+  protected readonly refusal = 'Data koreksi tidak valid';
+
+  protected amountError(amount: unknown): string | undefined {
+    if (!Number.isInteger(amount) || (amount as number) < 0) {
+      return 'Nominal harus angka bulat, 0 atau lebih';
+    }
+    if ((amount as number) > MAX_ADJUSTMENT) {
+      // Checked before anything stores it: past 2^53 a number has already been rounded on parse.
+      return 'Nominal maksimal Rp10.000.000';
+    }
+    return undefined;
+  }
+}
+
+const LINE_CORRECTION_BODY = new LineCorrectionBody();
+
 /** Strict boundary validation, as an adjustment's: who, when and the system amount stay the server's. */
 export function checkLineCorrection(body: unknown): LineCorrectionInput {
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-    throw invalid({ body: 'Data koreksi tidak valid' });
-  }
-
-  const errors: Record<string, string> = {};
-  const input = body as Record<string, unknown>;
-  for (const key of Object.keys(input)) {
-    if (key !== 'amount' && key !== 'reason') {
-      errors[key] = 'Field ini tidak dapat dikirim';
-    }
-  }
-
-  const amount = input.amount;
-  if (!Number.isInteger(amount) || (amount as number) < 0) {
-    errors.amount = 'Nominal harus angka bulat, 0 atau lebih';
-  } else if ((amount as number) > MAX_ADJUSTMENT) {
-    // Checked before anything stores it: past 2^53 a number has already been rounded on parse.
-    errors.amount = 'Nominal maksimal Rp10.000.000';
-  }
-
-  const reason = input.reason;
-  if (typeof reason !== 'string' || reason.trim().length === 0) {
-    errors.reason = 'Alasan wajib diisi';
-  } else if (Array.from(reason.trim()).length > 500) {
-    errors.reason = 'Alasan maksimal 500 karakter';
-  }
-
-  if (Object.keys(errors).length > 0) throw invalid(errors);
-
-  return { amount: amount as number, reason: (reason as string).trim() };
+  return LINE_CORRECTION_BODY.check(body);
 }
 
 /** The line at its new amount, under a correction that keeps the first system amount (AC 2, 3). */
@@ -383,9 +373,7 @@ function replaced<T extends CorrectableSnapshot>(
   };
 }
 
+/** A correction's 422, worded as the body check words it. */
 function invalid(errors: Record<string, string>): UnprocessableEntityException {
-  return new UnprocessableEntityException({
-    message: 'Data koreksi tidak valid',
-    errors,
-  });
+  return LINE_CORRECTION_BODY.invalid(errors);
 }

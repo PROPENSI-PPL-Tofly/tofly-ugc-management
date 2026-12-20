@@ -116,80 +116,45 @@ describe("the email-code prompt before a sensitive change", () => {
 
 describe("the email-code prompt when something goes wrong", () => {
   beforeEach(() => {
-    vi.mocked(requestConfirmation).mockReset();
+    vi.mocked(requestConfirmation)
+      .mockReset()
+      .mockResolvedValue({ kind: "sent", message: "Kode dikirim ke email kamu.", validMinutes: 10 });
     vi.mocked(verifyConfirmation).mockReset();
   });
 
   it.each([
-    [
-      "could not be sent",
-      { kind: "failed" as const, message: "Kode gagal dikirim. Coba lagi." },
-    ],
-    [
-      "was asked too often",
-      { kind: "limited" as const, message: "Terlalu sering meminta kode." },
-    ],
-  ])("says so and offers no boxes when the code %s", async (_, outcome) => {
-    vi.mocked(requestConfirmation).mockResolvedValue(outcome);
+    ["limited", "Terlalu banyak permintaan. Coba lagi dalam 15 menit."],
+    ["failed", "Kode gagal dikirim. Coba lagi."],
+  ] as const)("says why no code came when the request is %s, and checks nothing", async (kind, message) => {
+    vi.mocked(requestConfirmation).mockResolvedValue({ kind, message });
     renderPrompt();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(outcome.message);
-    expect(screen.queryByLabelText("Digit 1 dari 6")).toBeNull();
-    expect(screen.getByRole("button", { name: "Konfirmasi" })).toBeDisabled();
-  });
-
-  it("checks nothing when the form is sent before a code was", async () => {
-    vi.mocked(requestConfirmation).mockResolvedValue({
-      kind: "failed",
-      message: "Kode gagal dikirim. Coba lagi.",
-    });
-    renderPrompt();
-    await screen.findByRole("alert");
-
-    fireEvent.submit(
-      screen.getByRole("button", { name: "Konfirmasi" }).closest("form") ??
-        document.querySelector("form")!,
-    );
-
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    // Enter in the dialog submits its form; with no code sent there is nothing to check.
+    fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
     expect(verifyConfirmation).not.toHaveBeenCalled();
   });
 
-  it("says the code could not be checked when the check itself failed", async () => {
-    vi.mocked(requestConfirmation).mockResolvedValue({
-      kind: "sent",
-      message: "Kode dikirim ke email kamu.",
-      validMinutes: 10,
-    });
-    vi.mocked(verifyConfirmation).mockResolvedValue({ kind: "failed" });
-    renderPrompt();
-    await screen.findByLabelText("Digit 1 dari 6");
-
-    await checkCode("123456");
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Kode tidak bisa diperiksa. Coba lagi.",
-    );
-  });
-});
-
-describe("the email-code prompt after a wrong code with no count", () => {
-  it("says only that the code was wrong", async () => {
-    vi.mocked(requestConfirmation).mockReset().mockResolvedValue({
-      kind: "sent",
-      message: "Kode dikirim ke email kamu.",
-      validMinutes: 10,
-    });
-    vi.mocked(verifyConfirmation)
-      .mockReset()
-      .mockResolvedValue({ kind: "wrong" });
+  it("says a wrong code without a count when the backend gives none", async () => {
+    vi.mocked(verifyConfirmation).mockResolvedValue({ kind: "wrong" });
     renderPrompt();
     await screen.findByLabelText("Digit 1 dari 6");
 
     await checkCode("000000");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /^Kode salah\.$/,
-    );
+    expect(await screen.findByText("Kode salah.")).toBeInTheDocument();
+  });
+
+  it("asks to try again when the code could not be checked, keeping the digits", async () => {
+    vi.mocked(verifyConfirmation).mockResolvedValue({ kind: "failed" });
+    const { onConfirmed } = renderPrompt();
+    await screen.findByLabelText("Digit 1 dari 6");
+
+    await checkCode("123456");
+
+    expect(await screen.findByText("Kode tidak bisa diperiksa. Coba lagi.")).toBeInTheDocument();
+    expect(code()).toBe("123456");
+    expect(onConfirmed).not.toHaveBeenCalled();
   });
 });
 

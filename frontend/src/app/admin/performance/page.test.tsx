@@ -94,6 +94,17 @@ describe("Performa Konten page", () => {
     expect(screen.queryByText("Belum ada link yang dikirim")).not.toBeInTheDocument();
   });
 
+  it("retries the same filtered list when the list fails", async () => {
+    mockedLinks.mockRejectedValue(new PerformanceLinksError(502));
+
+    await renderPage({ platform: "tiktok" });
+
+    expect(within(screen.getByRole("alert")).getByRole("link", { name: "Muat ulang" })).toHaveAttribute(
+      "href",
+      "/admin/performance?platform=tiktok",
+    );
+  });
+
   it("offers a loading line while the page is still rendering", () => {
     render(<Loading />);
 
