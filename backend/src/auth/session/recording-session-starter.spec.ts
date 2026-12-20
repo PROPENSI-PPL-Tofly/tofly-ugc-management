@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { Response } from 'express';
 import type { Principal } from '../google/ports.js';
 import { RecordingSessionStarter } from './recording-session-starter.js';
@@ -65,4 +66,35 @@ describe('RecordingSessionStarter', () => {
     const at = users.update.mock.calls[0][0].data.last_signed_in_at as Date;
     expect(at).toBeInstanceOf(Date);
   });
+});
+
+// Mutation testing (Stryker): the warning was written but no test read it.
+describe('RecordingSessionStarter, the warning for a lost timestamp', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [
+      'an Error, by its class',
+      new TypeError('row locked by user-1'),
+      'Sign-in time was not recorded (TypeError)',
+    ],
+    [
+      'anything else as unknown',
+      'row locked',
+      'Sign-in time was not recorded (unknown error)',
+    ],
+  ])(
+    'logs %s, never its message (OWASP A09:2025)',
+    async (_label, failure, line) => {
+      const warn = vi
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const { users, starter } = setup();
+      users.update.mockRejectedValue(failure);
+
+      await starter.start(response, ADMIN);
+
+      expect(warn).toHaveBeenCalledExactlyOnceWith(line);
+    },
+  );
 });

@@ -750,3 +750,148 @@ describe('AdminUsersService.deactivate', () => {
     );
   });
 });
+
+// Mutation testing (Stryker) found these rules held by the code but by no test.
+describe('AdminUsersService, rules pinned after mutation testing', () => {
+  const SUPER_INPUT = {
+    name: 'Bima',
+    email: 'bima@tofly.id',
+    role: 'super_admin' as const,
+  };
+
+  it('looks the email up among every user, reading only the id', async () => {
+    const { users, service } = setup();
+
+    await service.create(
+      { name: 'Sinta Dewi', email: 'sinta@tofly.id', role: 'admin' },
+      ACTOR,
+    );
+
+    expect(users.findUnique).toHaveBeenCalledWith({
+      where: { email: 'sinta@tofly.id' },
+      select: { id: true },
+    });
+  });
+
+  // A caller that forgets the flag must get the refusal, never the Super Admin (OWASP A01:2025).
+  it('treats an add with no confirmation flag as unconfirmed', async () => {
+    const { users, service } = setup();
+
+    const error = await refusal(service.create(SUPER_INPUT, ACTOR));
+
+    expect((error as HttpException).getResponse()).toEqual(
+      CONFIRMATION_REQUIRED,
+    );
+    expect(users.create).not.toHaveBeenCalled();
+  });
+
+  it('lets a database error other than a duplicate through, not as "Email sudah dipakai"', async () => {
+    const { users, service } = setup();
+    const conflict = new Prisma.PrismaClientKnownRequestError(
+      'Write conflict',
+      {
+        code: 'P2034',
+        clientVersion: 'test',
+      },
+    );
+    users.create.mockRejectedValue(conflict);
+
+    await expect(service.create(SUPER_INPUT, ACTOR, true)).rejects.toBe(
+      conflict,
+    );
+  });
+
+  // "Ubah Admin" with only a name sends no role at all.
+  it('lets the Super Admin rename themselves when no role is sent', async () => {
+    const { users, service } = setup();
+    users.findUnique.mockResolvedValue({
+      ...SUPER_ROW,
+      id: ACTOR,
+      ...ACTOR_ROW,
+    });
+    users.update.mockResolvedValue({
+      ...SUPER_ROW,
+      id: ACTOR,
+      name: 'Gunta S.',
+    });
+
+    await expect(
+      service.update(ACTOR, { name: 'Gunta S.' }, ACTOR, false),
+    ).resolves.toMatchObject({
+      name: 'Gunta S.',
+      isSelf: true,
+    });
+  });
+
+  // A rename locks only the Admin's own row; a role change takes the one lock on every active
+  // Super Admin and the target, and no second one.
+  it("locks only the Admin's row for a rename", async () => {
+    const { tx, users, service } = setup();
+    targetIs(users, ROW);
+    users.update.mockResolvedValue({ ...ROW, name: 'Sinta D.' });
+
+    await service.update('user-sinta', { name: 'Sinta D.' }, ACTOR, false);
+
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    const [query, id] = tx.$queryRaw.mock.calls[0] as [
+      TemplateStringsArray,
+      string,
+    ];
+    expect(query.join('?')).toBe(
+      'select id from users where id = ?::uuid for update',
+    );
+    expect(id).toBe('user-sinta');
+  });
+
+  it('takes one lock, on the Super Admins and the target, for a role change', async () => {
+    const { tx, users, service } = setup();
+    activeSupers(tx, ACTOR);
+    targetIs(users, ROW);
+    users.update.mockResolvedValue(SUPER_ROW);
+
+    await service.update(
+      'user-sinta',
+      { name: 'Sinta Dewi', role: 'super_admin' },
+      ACTOR,
+      true,
+    );
+
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    const [query] = tx.$queryRaw.mock.calls[0] as [TemplateStringsArray];
+    expect(query.join('?')).toMatch(/order by id for update/);
+  });
+
+  // The lock also returns the target's own row, so a Super Admin demoted while their request
+  // waited is in the rows, marked inactive as a Super Admin. Counting that row would let them
+  // give the role back to themselves (OWASP A01:2025).
+  it('refuses a Super Admin demoted while waiting from giving themselves the role back', async () => {
+    const { tx, users, service } = setup();
+    tx.$queryRaw.mockResolvedValueOnce([
+      { id: ACTOR, active_super: false },
+      { id: 'user-third', active_super: true },
+    ]);
+    users.findUnique.mockResolvedValue({
+      ...ROW,
+      id: ACTOR,
+      name: 'Gunta',
+      email: 'gunta@tofly.id',
+      admin_role: 'admin',
+    });
+
+    const error = await refusal(
+      service.update(
+        ACTOR,
+        { name: 'Gunta', role: 'super_admin' },
+        ACTOR,
+        true,
+      ),
+    );
+
+    expect((error as HttpException).getStatus()).toBe(403);
+    expect((error as HttpException).getResponse()).toEqual({
+      code: 'FORBIDDEN',
+      message: 'Halaman ini hanya untuk Super Admin',
+    });
+    expect(users.update).not.toHaveBeenCalled();
+  });
+});
